@@ -1,0 +1,375 @@
+import { Platform } from 'react-native';
+import * as Keychain from 'react-native-keychain';
+
+import { getApiCandidates } from '../config/apiConfig';
+import type {
+  AuthUser,
+  OrderMessage,
+  PharmacyOption,
+  RiderNotification,
+  RiderOrder,
+  RiderProfile,
+} from '../types';
+import { withNextAction } from './orderStatus';
+
+export let API_BASE: string = getApiCandidates()[0] || 'http://127.0.0.1:4000';
+
+let token = '';
+const RIDER_TOKEN_SERVICE = 'hera.rider.auth';
+
+function riderTokenSetOptions() {
+  return Platform.OS === 'android'
+    ? {
+        service: RIDER_TOKEN_SERVICE,
+        storage: Keychain.STORAGE_TYPE.AES_GCM_NO_AUTH,
+      }
+    : { service: RIDER_TOKEN_SERVICE };
+}
+
+export function isTransportFailure(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  const message = error.message.toLowerCase();
+  return (
+    message.includes('network request failed') ||
+    message.includes('failed to connect') ||
+    message.includes('network error') ||
+    message.includes('api timeout') ||
+    message.includes('the internet connection appears to be offline')
+  );
+}
+
+export type ApiError = Error & { status?: number; code?: string };
+
+export function isAuthDenial(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  const apiError = error as ApiError;
+  if (apiError.status === 401) return true;
+  if (apiError.status === 403) {
+    const code = apiError.code || '';
+    return (
+      code === 'RIDER_PENDING' ||
+      code === 'RIDER_REJECTED' ||
+      code === 'ROLE_DENIED' ||
+      /pending|rejected|not assigned|not active|no rider profile|approved hera riders/i.test(
+        apiError.message || '',
+      )
+    );
+  }
+  return false;
+}
+
+async function fetchOnce(
+  base: string,
+  path: string,
+  init: RequestInit,
+  headers: Headers,
+  timeoutMs = 25000,
+) {
+  const timeout = new Promise<never>((_, reject) => {
+    setTimeout(() => reject(new Error(`API timeout (${base}${path})`)), timeoutMs);
+  });
+  return (await Promise.race([
+    fetch(`${base}${path}`, { ...init, headers }),
+    timeout,
+  ])) as Response;
+}
+
+async function request(path: string, init: RequestInit = {}, timeoutMs = 25000) {
+  const headers = new Headers(init.headers);
+  if (init.body && !(init.body instanceof FormData) && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json');
+  }
+  const requestToken = token;
+  if (requestToken) headers.set('Authorization', `Bearer ${requestToken}`);
+
+  const candidates = getApiCandidates();
+  const bases = [API_BASE, ...candidates.filter((candidate) => candidate !== API_BASE)];
+  let lastError: unknown;
+
+  for (const base of bases) {
+    try {
+      const response = await fetchOnce(base, path, init, headers, timeoutMs);
+      API_BASE = base;
+      if (!response.ok) {
+        let message = `Request failed (${response.status})`;
+        let code: string | undefined;
+        try {
+          const payload = (await response.json()) as { message?: string; code?: string };
+          if (payload.message) message = payload.message;
+          code = payload.code;
+        } catch {
+          /* ignore */
+        }
+        const error = new Error(message) as ApiError;
+        error.status = response.status;
+        error.code = code;
+        // Only clear Keychain when an authenticated request is rejected — never on login 401.
+        if (response.status === 401 && requestToken && token === requestToken) {
+          await clearRiderSession().catch(() => undefined);
+        }
+        throw error;
+      }
+      if (response.status === 204) return null;
+      return response.json();
+    } catch (error) {
+      if (error instanceof Error && 'status' in error) throw error;
+      lastError = error;
+      if (!isTransportFailure(error)) throw error;
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error('Network request failed');
+}
+
+export async function persistRiderSession(sessionToken: string): Promise<void> {
+  token = '';
+  try {
+    const stored = await Keychain.setGenericPassword(
+      'rider',
+      sessionToken,
+      riderTokenSetOptions(),
+    );
+    if (!stored) throw new Error('Secure storage did not confirm the write');
+    token = sessionToken;
+  } catch {
+    token = '';
+    try {
+      await Keychain.resetGenericPassword({ service: RIDER_TOKEN_SERVICE });
+    } catch {
+      /* ignore */
+    }
+    throw new Error('Could not securely save your rider session. Please try again.');
+  }
+}
+
+export async function restoreRiderSession(): Promise<boolean> {
+  token = '';
+  try {
+    const credentials = await Keychain.getGenericPassword({
+      service: RIDER_TOKEN_SERVICE,
+    });
+    if (!credentials) return false;
+    token = credentials.password;
+    return true;
+  } catch {
+    token = '';
+    return false;
+  }
+}
+
+export async function clearRiderSession(): Promise<void> {
+  token = '';
+  try {
+    await Keychain.resetGenericPassword({ service: RIDER_TOKEN_SERVICE });
+  } catch {
+    /* ignore */
+  }
+}
+
+export function hasRiderSession() {
+  return Boolean(token);
+}
+
+/** Login — only RIDER role is accepted by this app. */
+export async function loginRider(email: string, password: string, persist = true) {
+  const previousToken = token;
+  token = '';
+  try {
+    const payload = (await request('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email: email.trim().toLowerCase(), password }),
+    })) as { token: string; user: AuthUser };
+
+    if (payload.user.role !== 'RIDER') {
+      throw Object.assign(new Error('This app is for approved Hera riders only.'), {
+        status: 403,
+        code: 'ROLE_DENIED',
+      }) as ApiError;
+    }
+
+    if (persist) {
+      await persistRiderSession(payload.token);
+    } else {
+      token = payload.token;
+      try {
+        await Keychain.resetGenericPassword({ service: RIDER_TOKEN_SERVICE });
+      } catch {
+        /* session-only: ignore keychain clear failures */
+      }
+    }
+    return payload;
+  } catch (error) {
+    // Failed login must not destroy an already-valid Keychain session.
+    token = previousToken;
+    throw error;
+  }
+}
+
+export async function loadRiderStores() {
+  const payload = (await request('/auth/rider/stores')) as { stores: PharmacyOption[] };
+  return payload.stores || [];
+}
+
+export async function registerRider(input: {
+  name: string;
+  email: string;
+  password: string;
+  phone: string;
+  vehicle?: string;
+  preferredStoreId: string;
+  notes?: string;
+  idDocument: { uri: string; name: string; type: string };
+  licenseDocument: { uri: string; name: string; type: string };
+  vehicleDocument?: { uri: string; name: string; type: string };
+}) {
+  const form = new FormData();
+  form.append('name', input.name.trim());
+  form.append('email', input.email.trim().toLowerCase());
+  form.append('password', input.password);
+  form.append('phone', input.phone.trim());
+  form.append('preferredStoreId', input.preferredStoreId);
+  if (input.vehicle?.trim()) form.append('vehicle', input.vehicle.trim());
+  if (input.notes?.trim()) form.append('notes', input.notes.trim());
+  form.append('idDocument', {
+    uri: input.idDocument.uri,
+    name: input.idDocument.name,
+    type: input.idDocument.type,
+  } as unknown as Blob);
+  form.append('licenseDocument', {
+    uri: input.licenseDocument.uri,
+    name: input.licenseDocument.name,
+    type: input.licenseDocument.type,
+  } as unknown as Blob);
+  if (input.vehicleDocument) {
+    form.append('vehicleDocument', {
+      uri: input.vehicleDocument.uri,
+      name: input.vehicleDocument.name,
+      type: input.vehicleDocument.type,
+    } as unknown as Blob);
+  }
+  return request('/auth/rider/register', { method: 'POST', body: form }, 60000) as Promise<{
+    ok: boolean;
+    pending: boolean;
+    message: string;
+  }>;
+}
+
+export async function loadRiderMe() {
+  const payload = (await request('/rider/me')) as { rider: RiderProfile };
+  return payload.rider;
+}
+
+function normalizeOrder(raw: Record<string, unknown>): RiderOrder {
+  const number = String(raw.number ?? raw.id ?? '');
+  const base = {
+    ...(raw as unknown as RiderOrder),
+    id: String(raw.id ?? number),
+    number,
+  };
+  return withNextAction(base);
+}
+
+export async function loadRiderOrders(options?: { includeCompleted?: boolean }) {
+  const q = options?.includeCompleted ? '?includeCompleted=1' : '';
+  const payload = (await request(`/rider/orders${q}`)) as { orders: Record<string, unknown>[] };
+  return (payload.orders || []).map(normalizeOrder);
+}
+
+export async function loadRiderOrder(number: string) {
+  const raw = (await request(
+    `/rider/orders/${encodeURIComponent(number)}`,
+  )) as Record<string, unknown>;
+  return normalizeOrder(raw);
+}
+
+export async function confirmRiderOrder(number: string) {
+  const raw = (await request(`/rider/orders/${encodeURIComponent(number)}/confirm`, {
+    method: 'POST',
+    body: JSON.stringify({}),
+  })) as Record<string, unknown>;
+  return normalizeOrder(raw);
+}
+
+export async function rejectRiderOrder(number: string, reason: string) {
+  const raw = (await request(`/rider/orders/${encodeURIComponent(number)}/reject`, {
+    method: 'POST',
+    body: JSON.stringify({ reason }),
+  })) as Record<string, unknown>;
+  return normalizeOrder(raw);
+}
+
+export async function pickupRiderOrder(number: string) {
+  const raw = (await request(`/rider/orders/${encodeURIComponent(number)}/pickup`, {
+    method: 'POST',
+    body: JSON.stringify({}),
+  })) as Record<string, unknown>;
+  return normalizeOrder(raw);
+}
+
+export async function deliverRiderOrder(
+  number: string,
+  options?: { collectedAmount?: number; note?: string },
+) {
+  const body: Record<string, unknown> = {};
+  if (options?.collectedAmount != null) body.collectedAmount = options.collectedAmount;
+  if (options?.note?.trim()) body.note = options.note.trim();
+  const raw = (await request(`/rider/orders/${encodeURIComponent(number)}/deliver`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  })) as Record<string, unknown>;
+  return normalizeOrder(raw);
+}
+
+export async function postRiderLocation(latitude: number, longitude: number) {
+  return request('/rider/location', {
+    method: 'POST',
+    body: JSON.stringify({ latitude, longitude }),
+  }) as Promise<{ ok: boolean; recordedAt: string }>;
+}
+
+export async function loadRiderNotifications() {
+  const payload = (await request('/rider/notifications')) as {
+    unreadCount: number;
+    notifications: RiderNotification[];
+  };
+  return payload;
+}
+
+export async function markRiderNotificationsRead(all = true) {
+  return request('/rider/notifications/read', {
+    method: 'POST',
+    body: JSON.stringify({ all }),
+  });
+}
+
+/** Existing backend order messaging — used when product UI supports it. */
+export async function loadOrderMessages(number: string) {
+  const payload = (await request(
+    `/rider/orders/${encodeURIComponent(number)}/messages`,
+  )) as { messages: OrderMessage[] };
+  return payload.messages || [];
+}
+
+export async function postOrderMessage(number: string, body: string) {
+  const payload = (await request(`/rider/orders/${encodeURIComponent(number)}/messages`, {
+    method: 'POST',
+    body: JSON.stringify({ body }),
+  })) as { message: OrderMessage };
+  return payload.message;
+}
+
+export function formatLoginError(error: unknown): string {
+  const apiError = error as ApiError;
+  if (apiError?.code === 'RIDER_PENDING') {
+    return (
+      apiError.message ||
+      'Your rider application is pending admin approval. You can sign in after approval.'
+    );
+  }
+  if (apiError?.code === 'RIDER_REJECTED') {
+    return apiError.message || 'Your rider application was rejected by admin.';
+  }
+  if (apiError?.code === 'ROLE_DENIED') {
+    return 'This app is for approved Hera riders only.';
+  }
+  return error instanceof Error ? error.message : 'Sign in failed';
+}

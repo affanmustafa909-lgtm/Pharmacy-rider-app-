@@ -1,0 +1,182 @@
+import React, { useCallback, useState } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useFocusEffect } from '@react-navigation/native';
+import { NativeStackScreenProps } from '@react-navigation/native-stack';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { WebView } from 'react-native-webview';
+
+import { loadRiderOrder, postRiderLocation } from '../lib/api';
+import { ensureLocationPermission, getCurrentPosition } from '../lib/location';
+import { statusBadge } from '../lib/orderStatus';
+import type { RiderOrder } from '../types';
+import { colors, spacing, typography } from '../theme';
+import type { AppStackParamList } from '../navigation/types';
+
+type Props = NativeStackScreenProps<AppStackParamList, 'LiveTracking'>;
+
+function mapHtml(lat: number, lng: number, label: string) {
+  return `<!DOCTYPE html><html><head>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<style>html,body,#map{margin:0;height:100%;} .badge{background:#0F8A6A;color:#fff;padding:6px 10px;border-radius:12px;font:600 12px sans-serif}</style>
+</head><body><div id="map"></div>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const map=L.map('map').setView([${lat},${lng}],15);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19}).addTo(map);
+L.circleMarker([${lat},${lng}],{radius:10,color:'#0F8A6A',fillColor:'#17A589',fillOpacity:1}).addTo(map)
+  .bindPopup(${JSON.stringify(label)});
+</script></body></html>`;
+}
+
+export function LiveTrackingScreen({ route, navigation }: Props) {
+  const { number } = route.params;
+  const insets = useSafeAreaInsets();
+  const [order, setOrder] = useState<RiderOrder | null>(null);
+  const [coords, setCoords] = useState<{ latitude: number; longitude: number } | null>(null);
+  const [error, setError] = useState('');
+
+  const refresh = useCallback(async () => {
+    try {
+      const detail = await loadRiderOrder(number);
+      setOrder(detail);
+      const allowed = await ensureLocationPermission();
+      if (allowed) {
+        const pos = await getCurrentPosition();
+        setCoords(pos);
+        await postRiderLocation(pos.latitude, pos.longitude).catch(() => undefined);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not load tracking');
+    }
+  }, [number]);
+
+  useFocusEffect(
+    useCallback(() => {
+      void refresh();
+      const id = setInterval(() => void refresh(), 20000);
+      return () => clearInterval(id);
+    }, [refresh]),
+  );
+
+  const badge = order ? statusBadge(order.status) : null;
+  const activeIndex =
+    order?.status === 'placed'
+      ? 0
+      : order?.status === 'preparing'
+        ? 1
+        : order?.status === 'out_for_delivery'
+          ? 2
+          : order?.status === 'delivered'
+            ? 3
+            : 0;
+
+  return (
+    <View style={[styles.screen, { paddingTop: insets.top }]}>
+      <View style={styles.topBar}>
+        <Pressable onPress={() => navigation.goBack()} style={styles.back}>
+          <Text style={styles.backText}>←</Text>
+        </Pressable>
+        <Text style={styles.title}>Live Tracking</Text>
+        <View style={{ width: 40 }} />
+      </View>
+
+      <View style={styles.mapWrap}>
+        {coords ? (
+          <WebView
+            originWhitelist={['*']}
+            source={{ html: mapHtml(coords.latitude, coords.longitude, number) }}
+            style={{ flex: 1 }}
+          />
+        ) : (
+          <View style={styles.placeholder}>
+            <Text style={styles.placeholderText}>{error || 'Waiting for GPS…'}</Text>
+          </View>
+        )}
+        <View style={styles.card}>
+          <View style={styles.cardRow}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.onWay}>
+                {order?.status === 'out_for_delivery' ? 'On the way' : badge?.label || 'Tracking'}
+              </Text>
+              <Text style={styles.eta}>
+                {order?.addressLine || 'Customer destination'}
+              </Text>
+            </View>
+            {badge ? (
+              <View style={[styles.pill, { backgroundColor: badge.background }]}>
+                <Text style={{ color: badge.color, fontWeight: '800', fontSize: 11 }}>In Progress</Text>
+              </View>
+            ) : null}
+          </View>
+        </View>
+      </View>
+
+      <View style={[styles.stepper, { paddingBottom: Math.max(insets.bottom, 16) }]}>
+        {['Assigned', 'Picked Up', 'On the Way', 'Delivered'].map((label, index) => {
+          const on = index <= activeIndex;
+          return (
+            <View key={label} style={styles.step}>
+              <View style={[styles.dot, on && styles.dotOn]} />
+              <Text style={[styles.stepLabel, on && styles.stepLabelOn]}>{label}</Text>
+            </View>
+          );
+        })}
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: colors.background },
+  topBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: spacing.lg,
+    paddingBottom: spacing.sm,
+  },
+  back: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: colors.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  backText: { fontSize: 18 },
+  title: { ...typography.title, fontSize: 18 },
+  mapWrap: { flex: 1, marginHorizontal: spacing.lg, borderRadius: 20, overflow: 'hidden' },
+  placeholder: {
+    flex: 1,
+    backgroundColor: colors.primarySoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  placeholderText: { color: colors.textSecondary },
+  card: {
+    position: 'absolute',
+    left: 12,
+    right: 12,
+    bottom: 12,
+    backgroundColor: colors.surface,
+    borderRadius: 16,
+    padding: 14,
+  },
+  cardRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  onWay: { fontWeight: '800', fontSize: 16, color: colors.text },
+  eta: { marginTop: 4, color: colors.textSecondary, fontSize: 12 },
+  pill: { borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 },
+  stepper: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    paddingHorizontal: spacing.xl,
+    paddingTop: spacing.md,
+    backgroundColor: colors.surface,
+  },
+  step: { alignItems: 'center', flex: 1 },
+  dot: { width: 10, height: 10, borderRadius: 5, backgroundColor: colors.border, marginBottom: 6 },
+  dotOn: { backgroundColor: colors.primary },
+  stepLabel: { fontSize: 10, color: colors.textMuted, fontWeight: '600' },
+  stepLabelOn: { color: colors.primary },
+});
