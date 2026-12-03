@@ -1,6 +1,8 @@
 import React from 'react';
 import {
   ActivityIndicator,
+  Image,
+  Modal,
   Pressable,
   StyleSheet,
   Switch,
@@ -11,7 +13,75 @@ import {
   type ViewStyle,
 } from 'react-native';
 
-import { colors, radii, shadows, spacing, typography } from '../theme';
+import { useTheme } from '../context/ThemeContext';
+import { radii, shadows, spacing, typography } from '../theme';
+
+/** Branded confirm/cancel dialog used for destructive or important actions. */
+export function ConfirmDialog({
+  visible,
+  title,
+  message,
+  confirmLabel = 'Confirm',
+  cancelLabel = 'Cancel',
+  destructive,
+  busy,
+  onConfirm,
+  onCancel,
+}: {
+  visible: boolean;
+  title: string;
+  message: string;
+  confirmLabel?: string;
+  cancelLabel?: string;
+  destructive?: boolean;
+  busy?: boolean;
+  onConfirm: () => void;
+  onCancel: () => void;
+}) {
+  const { colors } = useTheme();
+  return (
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onCancel}>
+      <View style={styles.dialogBackdrop}>
+        <Pressable style={StyleSheet.absoluteFill} onPress={busy ? undefined : onCancel} />
+        <View style={[styles.dialogCard, shadows.card, { backgroundColor: colors.surface }]}>
+          <Text style={[styles.dialogTitle, { color: colors.text }]}>{title}</Text>
+          <Text style={[styles.dialogMessage, { color: colors.textSecondary }]}>{message}</Text>
+          <View style={styles.dialogActions}>
+            <Pressable
+              style={[
+                styles.dialogBtn,
+                {
+                  backgroundColor: colors.background,
+                  borderWidth: 1,
+                  borderColor: colors.border,
+                },
+              ]}
+              disabled={busy}
+              onPress={onCancel}
+            >
+              <Text style={{ color: colors.text, fontWeight: '700', fontSize: 15 }}>{cancelLabel}</Text>
+            </Pressable>
+            <Pressable
+              style={[
+                styles.dialogBtn,
+                { backgroundColor: destructive ? colors.danger : colors.primary },
+                busy && { opacity: 0.65 },
+              ]}
+              disabled={busy}
+              onPress={onConfirm}
+            >
+              {busy ? (
+                <ActivityIndicator color="#fff" />
+              ) : (
+                <Text style={styles.dialogConfirmText}>{confirmLabel}</Text>
+              )}
+            </Pressable>
+          </View>
+        </View>
+      </View>
+    </Modal>
+  );
+}
 
 export function PrimaryButton({
   label,
@@ -26,12 +96,14 @@ export function PrimaryButton({
   loading?: boolean;
   style?: ViewStyle;
 }) {
+  const { colors } = useTheme();
   return (
     <Pressable
       onPress={onPress}
       disabled={disabled || loading}
       style={({ pressed }) => [
         styles.primaryBtn,
+        { backgroundColor: colors.primary },
         (disabled || loading) && { opacity: 0.6 },
         pressed && { transform: [{ scale: 0.98 }] },
         style,
@@ -51,12 +123,18 @@ export function Field({
   right,
   ...props
 }: TextInputProps & { icon?: React.ReactNode; right?: React.ReactNode }) {
+  const { colors } = useTheme();
   return (
-    <View style={styles.field}>
+    <View
+      style={[
+        styles.field,
+        { backgroundColor: colors.surface, borderColor: colors.border },
+      ]}
+    >
       {icon ? <View style={styles.fieldIcon}>{icon}</View> : null}
       <TextInput
         placeholderTextColor={colors.textMuted}
-        style={styles.fieldInput}
+        style={[styles.fieldInput, { color: colors.text }]}
         {...props}
       />
       {right}
@@ -64,8 +142,19 @@ export function Field({
   );
 }
 
-export function Card({ children, style }: { children: React.ReactNode; style?: ViewStyle }) {
-  return <View style={[styles.card, shadows.card, style]}>{children}</View>;
+export function Card({
+  children,
+  style,
+}: {
+  children: React.ReactNode;
+  style?: ViewStyle | ViewStyle[];
+}) {
+  const { colors } = useTheme();
+  return (
+    <View style={[styles.card, shadows.card, { backgroundColor: colors.surface }, style]}>
+      {children}
+    </View>
+  );
 }
 
 export function StatusBadge({ label, color, background }: { label: string; color: string; background: string }) {
@@ -79,45 +168,140 @@ export function StatusBadge({ label, color, background }: { label: string; color
 export function OnlineToggle({
   online,
   onChange,
+  mode,
+  onModePress,
+  labels,
 }: {
   online: boolean;
   onChange: (value: boolean) => void;
+  mode?: 'online' | 'offline' | 'break';
+  onModePress?: (mode: 'online' | 'offline' | 'break') => void;
+  labels?: { online: string; offline: string; break: string };
 }) {
+  const { colors } = useTheme();
+  const current = mode || (online ? 'online' : 'offline');
+  const title =
+    current === 'break'
+      ? labels?.break || 'On break'
+      : current === 'online'
+        ? labels?.online || 'You are Online'
+        : labels?.offline || 'You are Offline';
+  const subtitle =
+    current === 'break'
+      ? 'GPS paused · auto-assignments skipped'
+      : current === 'online'
+        ? 'GPS updates are active for customer tracking'
+        : 'GPS updates paused';
+
   return (
-    <Card style={styles.onlineCard}>
-      <View>
-        <Text style={styles.onlineTitle}>{online ? 'You are Online' : 'You are Offline'}</Text>
-        <Text style={styles.onlineSub}>
-          {online ? 'GPS updates are active for customer tracking' : 'GPS updates paused'}
-        </Text>
+    <Card
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        backgroundColor: colors.primarySoft,
+        borderWidth: 1,
+        borderColor: colors.border,
+      }}
+    >
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Text style={{ fontWeight: '800', color: colors.text, fontSize: 15 }}>{title}</Text>
+        <Text style={{ marginTop: 2, color: colors.textSecondary, fontSize: 12 }}>{subtitle}</Text>
+        {onModePress ? (
+          <View style={styles.modeRow}>
+            {(['online', 'break', 'offline'] as const).map((item) => {
+              const active = current === item;
+              return (
+                <Pressable
+                  key={item}
+                  onPress={() => onModePress(item)}
+                  style={[
+                    styles.modeChip,
+                    {
+                      backgroundColor: active ? colors.primary : colors.surface,
+                      borderColor: active ? colors.primary : colors.border,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={{
+                      fontSize: 11,
+                      fontWeight: '700',
+                      color: active ? '#fff' : colors.textSecondary,
+                    }}
+                  >
+                    {item === 'online'
+                      ? labels?.online || 'Online'
+                      : item === 'break'
+                        ? labels?.break || 'Break'
+                        : labels?.offline || 'Offline'}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        ) : null}
       </View>
-      <Switch
-        value={online}
-        onValueChange={onChange}
-        trackColor={{ false: '#D1D5DB', true: colors.primaryBright }}
-        thumbColor="#fff"
-      />
+      {!onModePress ? (
+        <Switch
+          value={online}
+          onValueChange={onChange}
+          trackColor={{ false: '#D1D5DB', true: colors.primaryBright }}
+          thumbColor="#fff"
+        />
+      ) : null}
     </Card>
   );
 }
 
-export function Avatar({ name }: { name: string }) {
+export function Avatar({
+  name,
+  uri,
+  size = 44,
+}: {
+  name: string;
+  uri?: string;
+  size?: number;
+}) {
+  const { colors } = useTheme();
   const initials = name
     .split(' ')
     .map((part) => part[0])
     .join('')
     .slice(0, 2)
     .toUpperCase();
+  if (uri) {
+    return (
+      <Image
+        source={{ uri }}
+        style={{
+          width: size,
+          height: size,
+          borderRadius: size / 2,
+          backgroundColor: colors.primarySoft,
+        }}
+      />
+    );
+  }
   return (
-    <View style={styles.avatar}>
-      <Text style={styles.avatarText}>{initials || 'R'}</Text>
+    <View
+      style={[
+        styles.avatar,
+        {
+          width: size,
+          height: size,
+          borderRadius: size / 2,
+          backgroundColor: colors.primarySoft,
+        },
+      ]}
+    >
+      <Text style={{ color: colors.primary, fontWeight: '800' }}>{initials || 'R'}</Text>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   primaryBtn: {
-    backgroundColor: colors.primary,
     borderRadius: radii.md,
     paddingVertical: 16,
     alignItems: 'center',
@@ -126,18 +310,15 @@ const styles = StyleSheet.create({
   field: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: colors.border,
     borderRadius: radii.md,
     paddingHorizontal: spacing.md,
     marginBottom: spacing.md,
     minHeight: 52,
   },
   fieldIcon: { marginRight: 10, alignItems: 'center', justifyContent: 'center' },
-  fieldInput: { flex: 1, color: colors.text, fontSize: 15, paddingVertical: 12 },
+  fieldInput: { flex: 1, fontSize: 15, paddingVertical: 12 },
   card: {
-    backgroundColor: colors.surface,
     borderRadius: radii.lg,
     padding: spacing.lg,
   },
@@ -147,23 +328,44 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
   },
   badgeText: { fontSize: 11, fontWeight: '700' },
-  onlineCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    backgroundColor: colors.primarySoft,
+  modeRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 10 },
+  modeChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: radii.pill,
     borderWidth: 1,
-    borderColor: '#C6EDE3',
   },
-  onlineTitle: { fontWeight: '800', color: colors.text, fontSize: 15 },
-  onlineSub: { marginTop: 2, color: colors.textSecondary, fontSize: 12 },
   avatar: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: colors.primarySoft,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  avatarText: { color: colors.primary, fontWeight: '800' },
+  dialogBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.45)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: spacing.xl,
+  },
+  dialogCard: {
+    width: '100%',
+    maxWidth: 360,
+    borderRadius: radii.xl,
+    padding: spacing.xl,
+  },
+  dialogTitle: { fontSize: 18, fontWeight: '800' },
+  dialogMessage: {
+    marginTop: 8,
+    fontSize: 14,
+    lineHeight: 20,
+  },
+  dialogActions: { flexDirection: 'row', gap: 10, marginTop: spacing.xl },
+  dialogBtn: {
+    flex: 1,
+    minHeight: 48,
+    borderRadius: radii.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 12,
+  },
+  dialogConfirmText: { color: '#fff', fontWeight: '800', fontSize: 15 },
 });

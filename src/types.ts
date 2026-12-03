@@ -2,11 +2,31 @@ export type RiderProfile = {
   id: string;
   name: string;
   phone: string;
+  email?: string;
+  profilePhoto?: string | null;
+  address?: string;
   vehicle: string;
+  vehicleRegistration?: string;
+  emergencyContact?: string;
+  emergencyPhone?: string;
   storeId: string | null;
   storeName: string;
   storeAddress: string;
+  storePhone?: string;
   isPrimary: boolean;
+  active?: boolean;
+  isOnline?: boolean;
+  onBreak?: boolean;
+  approvalStatus?: string;
+  rejectedReason?: string;
+  reviewedAt?: string | null;
+  joinedAt?: string;
+  documents?: {
+    id: boolean;
+    license: boolean;
+    vehicle: boolean;
+    status: string;
+  };
 };
 
 export type AuthUser = {
@@ -59,6 +79,21 @@ export type RiderOrder = {
   createdAt?: string;
   cod?: RiderCodInfo;
   deliveryDistanceKm?: number | null;
+  deliveryVerification?: {
+    otpRequired: boolean;
+    otpVerified: boolean;
+    otpVerifiedAt: string | null;
+    otpPending: boolean;
+    proofRequired: boolean;
+    proofCount: number;
+    deliveredAt: string | null;
+  };
+  deliveryProofs?: Array<{
+    id: string;
+    createdAt: string;
+    mimeType?: string;
+    byteSize?: number;
+  }>;
 };
 
 export type RiderNotification = {
@@ -66,8 +101,11 @@ export type RiderNotification = {
   type: string;
   title: string;
   body: string;
+  data?: Record<string, unknown> | null;
   read: boolean;
   createdAt: string;
+  /** Backend ownership flag — only navigate when true. */
+  orderAccessible?: boolean;
 };
 
 export type PharmacyOption = {
@@ -83,4 +121,87 @@ export type OrderMessage = {
   senderRole: string;
   senderName: string;
   createdAt: string;
+};
+
+export type RiderDashboard = {
+  online: boolean;
+  active: boolean;
+  approvalStatus: string;
+  unreadNotifications: number;
+  today: {
+    deliveredCount: number;
+    pendingCount: number;
+    associatedDeliveryFees: number;
+    orderValueCompleted: number;
+  };
+  month: {
+    deliveredCount: number;
+    associatedDeliveryFees: number;
+  };
+  lifetime: {
+    deliveredCount: number;
+  };
+  cod: {
+    heldAmount: number;
+    note: string;
+  };
+  payoutRulesConfigured: boolean;
+  activeOrders: Array<{
+    number: string;
+    status: string;
+    customerName: string;
+    addressLine: string;
+    total: number;
+    createdAt: string;
+  }>;
+  recentActivity: Array<{
+    number: string;
+    status: string;
+    customerName: string;
+    addressLine: string;
+    deliveryFee: number;
+    deliveredAt: string | null;
+  }>;
+};
+
+export type RiderEarnings = {
+  range: string;
+  from: string | null;
+  to: string | null;
+  payoutRulesConfigured: boolean;
+  bonusesSupported: boolean;
+  deductionsSupported: boolean;
+  associatedDeliveryFees: number;
+  bonuses: number;
+  deductions: number;
+  netEarnings: number | null;
+  pendingPayout: number | null;
+  paidAmount: number | null;
+  codCollectedOnTrips: number;
+  codNote: string;
+  missingRequirements: string[];
+  deliveries: Array<{
+    orderNumber: string;
+    deliveredAt: string | null;
+    customerName: string;
+    deliveryFee: number;
+    orderTotal: number;
+    paymentLabel: string;
+    codCollected: number;
+    paymentStatus: string;
+  }>;
+};
+
+export type RiderHistoryItem = {
+  orderNumber: string;
+  status: string;
+  createdAt: string;
+  updatedAt: string;
+  deliveredAt: string | null;
+  deliveryFee: number;
+  addressLine: string;
+  customerName: string;
+  customerPhone: string;
+  paymentLabel: string;
+  reason: string | null;
 };

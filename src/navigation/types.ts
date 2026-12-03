@@ -6,7 +6,7 @@ export type AuthStackParamList = {
 export type MainTabParamList = {
   Home: undefined;
   Orders: { filter?: 'all' | 'progress' | 'completed' } | undefined;
-  Map: undefined;
+  Earnings: undefined;
   Profile: undefined;
 };
 
@@ -15,4 +15,10 @@ export type AppStackParamList = {
   OrderDetail: { number: string };
   Notifications: undefined;
   LiveTracking: { number: string };
+  CodCash: undefined;
+  Map: undefined;
+  DeliveryHistory: undefined;
+  EditProfile: undefined;
+  DailySummary: undefined;
+  Support: undefined;
 };

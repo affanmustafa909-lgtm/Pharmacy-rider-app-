@@ -16,6 +16,10 @@ import {
   loginRider,
   restoreRiderSession,
 } from '../lib/api';
+import {
+  bootstrapRiderPush,
+  unregisterPushTokenOnLogout,
+} from '../lib/pushNotifications';
 import type { AuthUser, RiderProfile } from '../types';
 
 type AuthState = {
@@ -43,11 +47,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setRider(profile);
     setUser((prev) =>
       prev
-        ? { ...prev, name: profile.name, phone: profile.phone, storeId: profile.storeId }
+        ? {
+            ...prev,
+            name: profile.name,
+            email: profile.email || prev.email,
+            phone: profile.phone,
+            storeId: profile.storeId,
+          }
         : {
             id: profile.id,
             name: profile.name,
-            email: '',
+            email: profile.email || '',
             phone: profile.phone,
             role: 'RIDER',
             storeId: profile.storeId,
@@ -70,12 +80,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setUser({
           id: profile.id,
           name: profile.name,
-          email: '',
+          email: profile.email || '',
           phone: profile.phone,
           role: 'RIDER',
           storeId: profile.storeId,
         });
         setAuthed(true);
+        void bootstrapRiderPush().catch(() => undefined);
       } catch (error: unknown) {
         if (cancelled) return;
         if (isAuthDenial(error)) {
@@ -114,6 +125,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setUser(payload.user);
       setRider(profile);
       setAuthed(true);
+      void bootstrapRiderPush().catch(() => undefined);
     } catch (error: unknown) {
       const message = formatLoginError(error);
       setError(message);
@@ -124,6 +136,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const signOut = useCallback(async () => {
+    await unregisterPushTokenOnLogout().catch(() => undefined);
     await clearRiderSession();
     setAuthed(false);
     setUser(null);

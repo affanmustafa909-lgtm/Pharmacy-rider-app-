@@ -6,7 +6,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Icon } from '../components/Icon';
 import { Field, PrimaryButton } from '../components/ui';
 import { useAuth } from '../context/AuthContext';
-import { colors, spacing, typography } from '../theme';
+import { useI18n } from '../context/I18nContext';
+import { useTheme } from '../context/ThemeContext';
+import { spacing, typography } from '../theme';
 import type { AuthStackParamList } from '../navigation/types';
 
 type Props = NativeStackScreenProps<AuthStackParamList, 'SignIn'>;
@@ -14,6 +16,8 @@ type Props = NativeStackScreenProps<AuthStackParamList, 'SignIn'>;
 export function SignInScreen({ navigation }: Props) {
   const insets = useSafeAreaInsets();
   const { signIn, error: authError } = useAuth();
+  const { t } = useI18n();
+  const { colors } = useTheme();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -27,27 +31,36 @@ export function SignInScreen({ navigation }: Props) {
     try {
       await signIn(email.trim(), password, rememberMe);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Sign in failed');
+      setError(err instanceof Error ? err.message : t('common.error'));
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <View style={[styles.screen, { paddingTop: insets.top + 12, paddingBottom: insets.bottom + 16 }]}>
+    <View
+      style={[
+        styles.screen,
+        {
+          backgroundColor: colors.background,
+          paddingTop: insets.top + 12,
+          paddingBottom: insets.bottom + 16,
+        },
+      ]}
+    >
       <View style={styles.hero}>
-        <View style={styles.scooter}>
+        <View style={[styles.scooter, { backgroundColor: colors.primarySoft }]}>
           <Icon name="motorcycle" size="hero" color={colors.primary} />
         </View>
-        <Text style={styles.logo}>Hera Pharmacy</Text>
+        <Text style={[styles.logo, { color: colors.primary }]}>{t('signin.brand')}</Text>
       </View>
 
-      <Text style={styles.welcome}>Welcome Rider</Text>
-      <Text style={styles.sub}>Sign in to continue delivering orders.</Text>
+      <Text style={[styles.welcome, { color: colors.text }]}>{t('signin.welcome')}</Text>
+      <Text style={[styles.sub, { color: colors.textSecondary }]}>{t('signin.sub')}</Text>
 
       <Field
         icon={<Icon name="user" size="md" color={colors.textMuted} />}
-        placeholder="Email / Phone"
+        placeholder={t('signin.email')}
         autoCapitalize="none"
         keyboardType="email-address"
         value={email}
@@ -55,7 +68,7 @@ export function SignInScreen({ navigation }: Props) {
       />
       <Field
         icon={<Icon name="lock" size="md" color={colors.textMuted} />}
-        placeholder="Password"
+        placeholder={t('signin.password')}
         secureTextEntry={!showPassword}
         value={password}
         onChangeText={setPassword}
@@ -72,26 +85,38 @@ export function SignInScreen({ navigation }: Props) {
 
       <View style={styles.row}>
         <Pressable style={styles.remember} onPress={() => setRememberMe((v) => !v)}>
-          <View style={[styles.checkbox, rememberMe && styles.checkboxOn]}>
+          <View
+            style={[
+              styles.checkbox,
+              { borderColor: colors.border },
+              rememberMe && { backgroundColor: colors.primary, borderColor: colors.primary },
+            ]}
+          >
             {rememberMe ? <Icon name="check" size="sm" color="#fff" /> : null}
           </View>
-          <Text style={styles.rememberText}>Remember me</Text>
+          <Text style={{ color: colors.textSecondary, fontSize: 13 }}>{t('signin.remember')}</Text>
         </Pressable>
-        <Text style={styles.forgot}>Contact admin for password help</Text>
+        <Text style={{ color: colors.textMuted, fontSize: 11, flexShrink: 1, textAlign: 'right' }}>
+          {t('signin.forgot')}
+        </Text>
       </View>
 
-      {error || authError ? <Text style={styles.error}>{error || authError}</Text> : null}
+      {error || authError ? (
+        <Text style={{ color: colors.danger, marginBottom: spacing.md, fontWeight: '600' }}>
+          {error || authError}
+        </Text>
+      ) : null}
 
       <PrimaryButton
-        label="Sign In"
+        label={t('signin.button')}
         loading={loading}
         disabled={!email || !password}
         onPress={() => void onSubmit()}
       />
 
       <Pressable onPress={() => navigation.navigate('Register')} style={styles.join}>
-        <Text style={styles.joinText}>
-          New rider? <Text style={styles.joinLink}>Join as Rider</Text>
+        <Text style={{ color: colors.textSecondary }}>
+          {t('signin.join')}? <Text style={{ color: colors.primary, fontWeight: '700' }}>{t('signin.join')}</Text>
         </Text>
       </Pressable>
     </View>
@@ -99,18 +124,17 @@ export function SignInScreen({ navigation }: Props) {
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.background, paddingHorizontal: spacing.xl },
+  screen: { flex: 1, paddingHorizontal: spacing.xl },
   hero: { alignItems: 'center', marginBottom: spacing.xl },
   scooter: {
     width: 120,
     height: 120,
     borderRadius: 60,
-    backgroundColor: colors.primarySoft,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: spacing.md,
   },
-  logo: { ...typography.title, color: colors.primary, fontSize: 20 },
+  logo: { ...typography.title, fontSize: 20 },
   welcome: { ...typography.hero, fontSize: 26 },
   sub: { ...typography.subtitle, marginTop: 6, marginBottom: spacing.xl },
   row: {
@@ -126,15 +150,8 @@ const styles = StyleSheet.create({
     height: 18,
     borderRadius: 4,
     borderWidth: 1.5,
-    borderColor: colors.border,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  checkboxOn: { backgroundColor: colors.primary, borderColor: colors.primary },
-  rememberText: { color: colors.textSecondary, fontSize: 13 },
-  forgot: { color: colors.textMuted, fontSize: 11, flexShrink: 1, textAlign: 'right' },
-  error: { color: colors.danger, marginBottom: spacing.md, fontWeight: '600' },
   join: { marginTop: spacing.xl, alignItems: 'center' },
-  joinText: { color: colors.textSecondary },
-  joinLink: { color: colors.primary, fontWeight: '700' },
 });

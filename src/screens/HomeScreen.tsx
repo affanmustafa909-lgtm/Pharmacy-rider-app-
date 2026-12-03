@@ -14,13 +14,15 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Icon, type FaName } from '../components/Icon';
-import { Avatar, Card, OnlineToggle } from '../components/ui';
+import { Avatar, Card, ConfirmDialog, OnlineToggle } from '../components/ui';
 import { useAuth } from '../context/AuthContext';
-import { useOnline } from '../context/OnlineContext';
-import { loadRiderNotifications, loadRiderOrders } from '../lib/api';
-import { formatMoney, isActiveOrder, isCompleted, isInProgress } from '../lib/orderStatus';
-import type { RiderOrder } from '../types';
-import { colors, radii, shadows, spacing, typography } from '../theme';
+import { useI18n } from '../context/I18nContext';
+import { useOnline, type AvailabilityMode } from '../context/OnlineContext';
+import { useTheme } from '../context/ThemeContext';
+import { loadRiderDashboard, resolveMediaUrl } from '../lib/api';
+import { formatMoney } from '../lib/orderStatus';
+import type { RiderDashboard } from '../types';
+import { radii, shadows, spacing, typography } from '../theme';
 import type { AppStackParamList, MainTabParamList } from '../navigation/types';
 
 type HomeNav = CompositeNavigationProp<
@@ -32,28 +34,28 @@ export function HomeScreen() {
   const insets = useSafeAreaInsets();
   const navigation = useNavigation<HomeNav>();
   const { rider } = useAuth();
-  const { online, setOnline } = useOnline();
-  const [orders, setOrders] = useState<RiderOrder[]>([]);
-  const [unread, setUnread] = useState(0);
+  const { t } = useI18n();
+  const { colors } = useTheme();
+  const { online, mode, setMode, setOnline } = useOnline();
+  const [dash, setDash] = useState<RiderDashboard | null>(null);
+  const [error, setError] = useState('');
   const [refreshing, setRefreshing] = useState(false);
+  const [offlineOpen, setOfflineOpen] = useState(false);
+  const [breakOpen, setBreakOpen] = useState(false);
+  const [pendingMode, setPendingMode] = useState<AvailabilityMode | null>(null);
 
   const refresh = useCallback(async () => {
     setRefreshing(true);
+    setError('');
     try {
-      const [active, history, notes] = await Promise.all([
-        loadRiderOrders(),
-        loadRiderOrders({ includeCompleted: true }),
-        loadRiderNotifications().catch(() => ({ unreadCount: 0, notifications: [] })),
-      ]);
-      const delivered = history.filter(isCompleted);
-      setOrders([...active, ...delivered.filter((d) => !active.some((a) => a.number === d.number))]);
-      setUnread(notes.unreadCount || 0);
-    } catch {
-      /* screens show empty stats */
+      const next = await loadRiderDashboard();
+      setDash(next);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t('common.error'));
     } finally {
       setRefreshing(false);
     }
-  }, []);
+  }, [t]);
 
   useFocusEffect(
     useCallback(() => {
@@ -61,114 +63,297 @@ export function HomeScreen() {
     }, [refresh]),
   );
 
-  const assigned = orders.filter(isActiveOrder);
-  const inProgress = orders.filter(isInProgress);
-  const deliveredToday = orders.filter((order) => {
-    if (!isCompleted(order) || !order.createdAt) return isCompleted(order);
-    const created = new Date(order.createdAt);
-    const now = new Date();
-    return (
-      created.getFullYear() === now.getFullYear() &&
-      created.getMonth() === now.getMonth() &&
-      created.getDate() === now.getDate()
-    );
-  });
-  // No earnings API — show real delivered order value for today only.
-  const todayValue = deliveredToday.reduce((sum, order) => sum + Number(order.total || 0), 0);
+  const photo = resolveMediaUrl(rider?.profilePhoto);
+  const unread = dash?.unreadNotifications || 0;
+
+  const requestMode = (next: AvailabilityMode) => {
+    if (next === 'offline' && mode !== 'offline') {
+      setPendingMode('offline');
+      setOfflineOpen(true);
+      return;
+    }
+    if (next === 'break' && mode !== 'break') {
+      setPendingMode('break');
+      setBreakOpen(true);
+      return;
+    }
+    setMode(next);
+  };
 
   return (
     <ScrollView
-      style={styles.screen}
+      style={{ flex: 1, backgroundColor: colors.background }}
       contentContainerStyle={{ paddingTop: insets.top + 8, paddingBottom: 120 }}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} />}
     >
-      <View style={styles.header}>
+      <View style={[styles.header, { paddingHorizontal: spacing.xl }]}>
         <View style={styles.headerLeft}>
-          <Avatar name={rider?.name || 'Rider'} />
-          <View>
-            <Text style={styles.hello}>Hello, {rider?.name?.split(' ')[0] || 'Rider'}</Text>
-            <Text style={styles.riderId}>Rider ID: {rider?.id ? rider.id.slice(-7).toUpperCase() : '—'}</Text>
+          <Avatar name={rider?.name || 'Rider'} uri={photo || undefined} />
+          <View style={{ flex: 1 }}>
+            <Text style={[styles.hello, { color: colors.text }]}>
+              {t('home.hello')}, {rider?.name?.split(' ')[0] || 'Rider'}
+            </Text>
+            <Text style={[styles.riderId, { color: colors.textMuted }]}>
+              {rider?.storeName || 'Hera Pharmacy'} ·{' '}
+              {mode === 'break'
+                ? t('availability.break')
+                : online
+                  ? t('availability.online')
+                  : t('availability.offline')}
+            </Text>
           </View>
         </View>
-        <Pressable style={styles.bell} onPress={() => navigation.navigate('Notifications')}>
+        <Pressable
+          style={[styles.bell, { backgroundColor: colors.surface }, shadows.card]}
+          onPress={() => navigation.navigate('Notifications')}
+        >
           <Icon name="bell" size="md" color={colors.text} />
           {unread > 0 ? (
-            <View style={styles.badge}>
+            <View style={[styles.badge, { backgroundColor: colors.danger }]}>
               <Text style={styles.badgeText}>{unread > 9 ? '9+' : unread}</Text>
             </View>
           ) : null}
         </Pressable>
       </View>
 
-      <View style={styles.body}>
-        <OnlineToggle online={online} onChange={setOnline} />
+      <View style={[styles.body, { paddingHorizontal: spacing.xl }]}>
+        <OnlineToggle
+          online={online}
+          onChange={setOnline}
+          mode={mode}
+          onModePress={requestMode}
+          labels={{
+            online: t('availability.online'),
+            offline: t('availability.offline'),
+            break: t('availability.break'),
+          }}
+        />
+        {error ? <Text style={{ color: colors.danger, fontWeight: '600' }}>{error}</Text> : null}
 
-        <Card style={styles.earnings}>
-          <Text style={styles.earningsLabel}>Today&apos;s delivered value</Text>
-          <Text style={styles.earningsValue}>{formatMoney(todayValue)}</Text>
-          <Text style={styles.earningsTrend}>
-            {deliveredToday.length} completed today · from assigned orders only
+        <Card style={[styles.heroCard, { backgroundColor: colors.primary }]}>
+          <Text style={styles.heroLabel}>{t('home.todayFees')}</Text>
+          <Text style={styles.heroValue}>
+            {formatMoney(dash?.today.associatedDeliveryFees ?? 0)}
+          </Text>
+          <Text style={styles.heroNote}>
+            {t('home.feesNote')}
+            {dash && !dash.payoutRulesConfigured ? ` · ${t('earnings.notConfigured')}` : ''}
           </Text>
         </Card>
 
-        <View style={styles.statsRow}>
-          <Stat label="Assigned" value={assigned.length} />
-          <Stat label="In Progress" value={inProgress.length} />
-          <Stat label="Delivered" value={orders.filter(isCompleted).length} />
-        </View>
-
-        <Text style={styles.section}>Quick Actions</Text>
-        <View style={styles.actions}>
-          <Quick icon="cube" label="Orders" onPress={() => navigation.navigate('Orders')} />
-          <Quick icon="compass" label="Navigation" onPress={() => navigation.navigate('Map')} />
-          <Quick
-            icon="history"
-            label="History"
-            onPress={() => navigation.navigate('Orders', { filter: 'completed' })}
+        <View style={styles.statsGrid}>
+          <Stat colors={colors} label={t('home.pendingToday')} value={String(dash?.today.pendingCount ?? 0)} />
+          <Stat
+            colors={colors}
+            label={t('home.deliveredToday')}
+            value={String(dash?.today.deliveredCount ?? 0)}
+          />
+          <Stat
+            colors={colors}
+            label={t('home.monthDelivered')}
+            value={String(dash?.month.deliveredCount ?? 0)}
+          />
+          <Stat
+            colors={colors}
+            label={t('home.lifetime')}
+            value={String(dash?.lifetime.deliveredCount ?? 0)}
+          />
+          <Stat
+            colors={colors}
+            label={t('home.monthFees')}
+            value={formatMoney(dash?.month.associatedDeliveryFees ?? 0)}
+          />
+          <Stat
+            colors={colors}
+            label={t('home.codHeld')}
+            value={formatMoney(dash?.cod.heldAmount ?? 0)}
+            hint={t('earnings.cod')}
           />
         </View>
+
+        <Text style={[styles.section, { color: colors.textSecondary }]}>{t('home.quickActions')}</Text>
+        <View style={styles.actions}>
+          <Quick colors={colors} icon="cube" label={t('tabs.orders')} onPress={() => navigation.navigate('Orders')} />
+          <Quick
+            colors={colors}
+            icon="coins"
+            label={t('tabs.earnings')}
+            onPress={() => navigation.navigate('Earnings')}
+          />
+          <Quick colors={colors} icon="compass" label={t('map.title')} onPress={() => navigation.navigate('Map')} />
+          <Quick
+            colors={colors}
+            icon="clock"
+            label={t('home.history')}
+            onPress={() => navigation.navigate('DeliveryHistory')}
+          />
+          <Quick
+            colors={colors}
+            icon="chart-bar"
+            label={t('home.dailySummary')}
+            onPress={() => navigation.navigate('DailySummary')}
+          />
+          <Quick
+            colors={colors}
+            icon="life-ring"
+            label={t('home.support')}
+            onPress={() => navigation.navigate('Support')}
+          />
+        </View>
+
+        <Text style={[styles.section, { color: colors.textSecondary }]}>{t('home.active')}</Text>
+        {(dash?.activeOrders || []).length === 0 ? (
+          <Card style={{ backgroundColor: colors.surface }}>
+            <Text style={{ color: colors.textSecondary }}>{t('home.noActive')}</Text>
+          </Card>
+        ) : (
+          dash?.activeOrders.map((order) => (
+            <Pressable
+              key={order.number}
+              onPress={() => navigation.navigate('OrderDetail', { number: order.number })}
+            >
+              <Card style={{ backgroundColor: colors.surface, marginBottom: 2 }}>
+                <View style={styles.orderTop}>
+                  <Text style={{ fontWeight: '800', color: colors.text }}>{order.number}</Text>
+                  <Text style={{ color: colors.primary, fontWeight: '700', textTransform: 'capitalize' }}>
+                    {order.status.replace(/_/g, ' ')}
+                  </Text>
+                </View>
+                <Text style={{ color: colors.textSecondary, marginTop: 4, fontSize: 13 }}>
+                  {order.customerName}
+                </Text>
+                <Text
+                  style={{ color: colors.textSecondary, marginTop: 4, fontSize: 13 }}
+                  numberOfLines={2}
+                >
+                  {order.addressLine || '—'}
+                </Text>
+              </Card>
+            </Pressable>
+          ))
+        )}
+
+        <Text style={[styles.section, { color: colors.textSecondary }]}>{t('home.recent')}</Text>
+        {(dash?.recentActivity || []).length === 0 ? (
+          <Card style={{ backgroundColor: colors.surface }}>
+            <Text style={{ color: colors.textSecondary }}>{t('home.noRecent')}</Text>
+          </Card>
+        ) : (
+          dash?.recentActivity.map((order) => (
+            <Pressable
+              key={`${order.number}-${order.deliveredAt}`}
+              onPress={() => navigation.navigate('OrderDetail', { number: order.number })}
+            >
+              <Card style={{ backgroundColor: colors.surface, marginBottom: 2 }}>
+                <View style={styles.orderTop}>
+                  <Text style={{ fontWeight: '800', color: colors.text }}>{order.number}</Text>
+                  <Text style={{ fontWeight: '800', color: colors.primary }}>
+                    {formatMoney(order.deliveryFee)}
+                  </Text>
+                </View>
+                <Text style={{ color: colors.textSecondary, marginTop: 4, fontSize: 13 }}>
+                  {order.customerName}
+                  {order.deliveredAt ? ` · ${new Date(order.deliveredAt).toLocaleString()}` : ''}
+                </Text>
+              </Card>
+            </Pressable>
+          ))
+        )}
       </View>
+
+      <ConfirmDialog
+        visible={offlineOpen}
+        title={t('home.goOfflineTitle')}
+        message={t('home.goOfflineBody')}
+        confirmLabel={t('home.goOfflineConfirm')}
+        cancelLabel={t('home.stayOnline')}
+        onCancel={() => {
+          setOfflineOpen(false);
+          setPendingMode(null);
+        }}
+        onConfirm={() => {
+          setOfflineOpen(false);
+          setMode(pendingMode || 'offline');
+          setPendingMode(null);
+        }}
+      />
+      <ConfirmDialog
+        visible={breakOpen}
+        title={t('availability.onBreakTitle')}
+        message={t('availability.onBreakBody')}
+        confirmLabel={t('availability.break')}
+        cancelLabel={t('profile.cancel')}
+        onCancel={() => {
+          setBreakOpen(false);
+          setPendingMode(null);
+        }}
+        onConfirm={() => {
+          setBreakOpen(false);
+          setMode(pendingMode || 'break');
+          setPendingMode(null);
+        }}
+      />
     </ScrollView>
   );
 }
 
-function Stat({ label, value }: { label: string; value: number }) {
+function Stat({
+  colors,
+  label,
+  value,
+  hint,
+}: {
+  colors: { surface: string; text: string; textSecondary: string; textMuted: string };
+  label: string;
+  value: string;
+  hint?: string;
+}) {
   return (
-    <View style={[styles.stat, shadows.card]}>
-      <Text style={styles.statValue}>{value}</Text>
-      <Text style={styles.statLabel}>{label}</Text>
+    <View style={[styles.stat, shadows.card, { backgroundColor: colors.surface }]}>
+      <Text style={[styles.statValue, { color: colors.text }]}>{value}</Text>
+      <Text style={[styles.statLabel, { color: colors.textSecondary }]}>{label}</Text>
+      {hint ? <Text style={{ marginTop: 2, color: colors.textMuted, fontSize: 10 }}>{hint}</Text> : null}
     </View>
   );
 }
 
-function Quick({ icon, label, onPress }: { icon: FaName; label: string; onPress: () => void }) {
+function Quick({
+  colors,
+  icon,
+  label,
+  onPress,
+}: {
+  colors: { surface: string; primary: string; text: string };
+  icon: FaName;
+  label: string;
+  onPress: () => void;
+}) {
   return (
-    <Pressable style={[styles.quick, shadows.card]} onPress={onPress}>
+    <Pressable
+      style={[styles.quick, shadows.card, { backgroundColor: colors.surface }]}
+      onPress={onPress}
+    >
       <Icon name={icon} size="lg" color={colors.primary} />
-      <Text style={styles.quickLabel}>{label}</Text>
+      <Text style={{ fontWeight: '700', color: colors.text, fontSize: 13 }}>{label}</Text>
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.background },
   header: {
-    paddingHorizontal: spacing.xl,
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
   },
-  headerLeft: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  headerLeft: { flexDirection: 'row', alignItems: 'center', gap: 12, flex: 1 },
   hello: { ...typography.title, fontSize: 18 },
   riderId: { ...typography.caption, marginTop: 2 },
   bell: {
     width: 42,
     height: 42,
     borderRadius: 21,
-    backgroundColor: colors.surface,
     alignItems: 'center',
     justifyContent: 'center',
-    ...shadows.card,
   },
   badge: {
     position: 'absolute',
@@ -177,35 +362,29 @@ const styles = StyleSheet.create({
     minWidth: 16,
     height: 16,
     borderRadius: 8,
-    backgroundColor: colors.danger,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 3,
   },
   badgeText: { color: '#fff', fontSize: 9, fontWeight: '800' },
-  body: { paddingHorizontal: spacing.xl, marginTop: spacing.lg, gap: spacing.lg },
-  earnings: { backgroundColor: colors.primary },
-  earningsLabel: { color: 'rgba(255,255,255,0.85)', fontWeight: '600' },
-  earningsValue: { color: '#fff', fontSize: 32, fontWeight: '800', marginTop: 6 },
-  earningsTrend: { color: 'rgba(255,255,255,0.9)', marginTop: 8, fontSize: 12 },
-  statsRow: { flexDirection: 'row', gap: 10 },
-  stat: {
-    flex: 1,
-    backgroundColor: colors.surface,
-    borderRadius: radii.lg,
-    paddingVertical: 14,
-    alignItems: 'center',
-  },
-  statValue: { fontSize: 22, fontWeight: '800', color: colors.text },
-  statLabel: { marginTop: 4, color: colors.textSecondary, fontSize: 11, fontWeight: '600' },
-  section: { ...typography.label, color: colors.text },
-  actions: { flexDirection: 'row', gap: 10 },
+  body: { marginTop: spacing.lg, gap: 12 },
+  heroCard: { borderRadius: radii.lg, padding: spacing.lg },
+  heroLabel: { color: 'rgba(255,255,255,0.85)', fontWeight: '700', fontSize: 12 },
+  heroValue: { color: '#fff', fontSize: 32, fontWeight: '800', marginTop: 6 },
+  heroNote: { color: 'rgba(255,255,255,0.8)', marginTop: 8, fontSize: 12, lineHeight: 17 },
+  statsGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  stat: { width: '48%', flexGrow: 1, borderRadius: radii.md, padding: 14 },
+  statValue: { fontSize: 18, fontWeight: '800' },
+  statLabel: { marginTop: 4, fontSize: 12, fontWeight: '600' },
+  section: { ...typography.subtitle, marginTop: 8 },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   quick: {
-    flex: 1,
-    backgroundColor: colors.surface,
-    borderRadius: radii.lg,
+    width: '48%',
+    flexGrow: 1,
+    borderRadius: radii.md,
     paddingVertical: 16,
     alignItems: 'center',
+    gap: 8,
   },
-  quickLabel: { marginTop: 8, fontWeight: '700', color: colors.text, fontSize: 12 },
+  orderTop: { flexDirection: 'row', justifyContent: 'space-between', gap: 8 },
 });

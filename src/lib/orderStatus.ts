@@ -1,3 +1,6 @@
+import type { TranslationKey } from '../i18n/translations'
+import type { AppColors } from '../theme'
+import { lightColors } from '../theme'
 import type { RiderOrder } from '../types'
 
 export type NextAction = 'confirm' | 'pickup' | 'deliver' | null
@@ -19,31 +22,68 @@ export function withNextAction<T extends { status: string; nextAction?: NextActi
   }
 }
 
-export function statusBadge(status: string): {
+function statusLabelKey(status: string): TranslationKey | null {
+  switch (status) {
+    case 'placed':
+      return 'status.assigned'
+    case 'preparing':
+      return 'status.preparing'
+    case 'out_for_delivery':
+      return 'status.outForDelivery'
+    case 'delivered':
+      return 'status.delivered'
+    case 'cancelled':
+      return 'status.cancelled'
+    default:
+      return null
+  }
+}
+
+export function statusBadge(
+  status: string,
+  colors: AppColors = lightColors,
+  t?: (key: TranslationKey) => string,
+): {
   label: string
   color: string
   background: string
 } {
+  const key = statusLabelKey(status)
+  const label = key && t ? t(key) : key ? fallbackStatus(key) : status
   switch (status) {
     case 'placed':
-      return { label: 'Assigned', color: '#B45309', background: '#FEF3C7' }
+      return { label, color: colors.badgeAssigned, background: colors.badgeAssignedBg }
     case 'preparing':
-      return { label: 'Preparing', color: '#1D4ED8', background: '#DBEAFE' }
+      return { label, color: colors.badgePreparing, background: colors.badgePreparingBg }
     case 'out_for_delivery':
-      return { label: 'Out for Delivery', color: '#047857', background: '#D1FAE5' }
+      return { label, color: colors.badgeOnWay, background: colors.badgeOnWayBg }
     case 'delivered':
-      return { label: 'Delivered', color: '#047857', background: '#D1FAE5' }
+      return { label, color: colors.badgeDelivered, background: colors.badgeDeliveredBg }
     case 'cancelled':
-      return { label: 'Cancelled', color: '#B91C1C', background: '#FEE2E2' }
+      return { label, color: colors.danger, background: colors.warningSoft }
     default:
-      return { label: status, color: '#4B5563', background: '#F3F4F6' }
+      return { label, color: colors.textSecondary, background: colors.border }
   }
 }
 
-export function primaryActionLabel(action: NextAction): string {
-  if (action === 'confirm') return 'Start Delivery'
-  if (action === 'pickup') return 'Mark Picked Up'
-  if (action === 'deliver') return 'Mark Delivered'
+function fallbackStatus(key: TranslationKey): string {
+  const map: Partial<Record<TranslationKey, string>> = {
+    'status.assigned': 'Assigned',
+    'status.preparing': 'Preparing',
+    'status.outForDelivery': 'Out for Delivery',
+    'status.delivered': 'Delivered',
+    'status.cancelled': 'Cancelled',
+  }
+  return map[key] || key
+}
+
+export function primaryActionLabel(
+  action: NextAction,
+  t?: (key: TranslationKey) => string,
+): string {
+  if (action === 'confirm') return t ? t('action.confirm') : 'Start Delivery'
+  if (action === 'pickup') return t ? t('action.pickup') : 'Mark Picked Up'
+  if (action === 'deliver') return t ? t('action.deliver') : 'Mark Delivered'
   return ''
 }
 

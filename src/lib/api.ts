@@ -6,6 +6,9 @@ import type {
   AuthUser,
   OrderMessage,
   PharmacyOption,
+  RiderDashboard,
+  RiderEarnings,
+  RiderHistoryItem,
   RiderNotification,
   RiderOrder,
   RiderProfile,
@@ -258,6 +261,132 @@ export async function loadRiderMe() {
   return payload.rider;
 }
 
+export async function loadRiderDashboard() {
+  const payload = (await request('/rider/dashboard')) as { dashboard: RiderDashboard };
+  return payload.dashboard;
+}
+
+export async function loadRiderEarnings(options: {
+  range: string;
+  from?: string;
+  to?: string;
+}) {
+  const params = new URLSearchParams({ range: options.range });
+  if (options.from) params.set('from', options.from);
+  if (options.to) params.set('to', options.to);
+  const payload = (await request(`/rider/earnings?${params.toString()}`)) as {
+    earnings: RiderEarnings;
+  };
+  return payload.earnings;
+}
+
+export async function loadRiderHistory(options?: {
+  status?: string;
+  from?: string;
+  to?: string;
+}) {
+  const params = new URLSearchParams();
+  if (options?.status) params.set('status', options.status);
+  if (options?.from) params.set('from', options.from);
+  if (options?.to) params.set('to', options.to);
+  const q = params.toString() ? `?${params.toString()}` : '';
+  const payload = (await request(`/rider/history${q}`)) as { items: RiderHistoryItem[] };
+  return payload.items || [];
+}
+
+export async function setRiderAvailability(input: boolean | { online?: boolean; onBreak?: boolean }) {
+  const body = typeof input === 'boolean' ? { online: input } : input;
+  const payload = (await request('/rider/availability', {
+    method: 'PATCH',
+    body: JSON.stringify(body),
+  })) as { ok: boolean; online: boolean; onBreak?: boolean; mode?: string };
+  return {
+    online: Boolean(payload.online),
+    onBreak: Boolean(payload.onBreak),
+    mode: payload.mode || (payload.online ? (payload.onBreak ? 'break' : 'online') : 'offline'),
+  };
+}
+
+export async function sendRiderSupport(input: { subject: string; message: string }) {
+  return request('/rider/support', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  }) as Promise<{ ok: boolean; message?: string }>;
+}
+
+export async function updateRiderProfile(input: {
+  name?: string;
+  email?: string;
+  address?: string;
+  vehicle?: string;
+  vehicleRegistration?: string;
+  emergencyContact?: string;
+  emergencyPhone?: string;
+}) {
+  const payload = (await request('/rider/me', {
+    method: 'PATCH',
+    body: JSON.stringify(input),
+  })) as { rider: RiderProfile };
+  return payload.rider;
+}
+
+export async function changeRiderPassword(currentPassword: string, newPassword: string) {
+  return request('/rider/me/password', {
+    method: 'POST',
+    body: JSON.stringify({ currentPassword, newPassword }),
+  }) as Promise<{ ok: boolean; message: string }>;
+}
+
+export async function uploadRiderPhoto(uri: string, name = 'photo.jpg', type = 'image/jpeg') {
+  const form = new FormData();
+  form.append('photo', { uri, name, type } as unknown as Blob);
+  const payload = (await request('/rider/me/photo', { method: 'POST', body: form }, 60000)) as {
+    rider: RiderProfile;
+  };
+  return payload.rider;
+}
+
+export async function uploadRiderDocuments(input: {
+  idDocument?: { uri: string; name: string; type: string };
+  licenseDocument?: { uri: string; name: string; type: string };
+  vehicleDocument?: { uri: string; name: string; type: string };
+}) {
+  const form = new FormData();
+  if (input.idDocument) {
+    form.append('idDocument', {
+      uri: input.idDocument.uri,
+      name: input.idDocument.name,
+      type: input.idDocument.type,
+    } as unknown as Blob);
+  }
+  if (input.licenseDocument) {
+    form.append('licenseDocument', {
+      uri: input.licenseDocument.uri,
+      name: input.licenseDocument.name,
+      type: input.licenseDocument.type,
+    } as unknown as Blob);
+  }
+  if (input.vehicleDocument) {
+    form.append('vehicleDocument', {
+      uri: input.vehicleDocument.uri,
+      name: input.vehicleDocument.name,
+      type: input.vehicleDocument.type,
+    } as unknown as Blob);
+  }
+  const payload = (await request('/rider/me/documents', { method: 'POST', body: form }, 60000)) as {
+    rider: RiderProfile;
+    message?: string;
+  };
+  return payload;
+}
+
+export function resolveMediaUrl(path: string | null | undefined) {
+  if (!path) return null;
+  if (/^https?:\/\//i.test(path) || path.startsWith('data:')) return path;
+  const base = API_BASE.replace(/\/+$/, '');
+  return `${base}${path.startsWith('/') ? path : `/${path}`}`;
+}
+
 function normalizeOrder(raw: Record<string, unknown>): RiderOrder {
   const number = String(raw.number ?? raw.id ?? '');
   const base = {
@@ -319,6 +448,159 @@ export async function deliverRiderOrder(
   return normalizeOrder(raw);
 }
 
+export type DeliveryExceptionReason =
+  | 'customer_unavailable'
+  | 'incorrect_address'
+  | 'customer_not_answering'
+  | 'customer_refused'
+  | 'order_damaged'
+  | 'cannot_reach_destination'
+  | 'other';
+
+export async function reportDeliveryException(
+  number: string,
+  reason: DeliveryExceptionReason,
+  note?: string,
+) {
+  const raw = (await request(`/rider/orders/${encodeURIComponent(number)}/exception`, {
+    method: 'POST',
+    body: JSON.stringify({ reason, note: note?.trim() || undefined }),
+  })) as Record<string, unknown>;
+  return normalizeOrder(raw);
+}
+
+export async function requestDeliveryOtp(number: string) {
+  return request(`/rider/orders/${encodeURIComponent(number)}/otp/request`, {
+    method: 'POST',
+    body: JSON.stringify({}),
+  }) as Promise<{
+    sent: boolean;
+    channel: string;
+    expiresAt: string;
+    smsConfigured: boolean;
+    emailConfigured: boolean;
+  }>;
+}
+
+export async function verifyDeliveryOtp(number: string, code: string) {
+  const payload = (await request(`/rider/orders/${encodeURIComponent(number)}/otp/verify`, {
+    method: 'POST',
+    body: JSON.stringify({ code }),
+  })) as { verified: boolean; verifiedAt: string; order: Record<string, unknown> };
+  return { ...payload, order: normalizeOrder(payload.order) };
+}
+
+export async function uploadDeliveryProof(number: string, photo: {
+  uri: string;
+  type?: string;
+  fileName?: string;
+}) {
+  const form = new FormData();
+  form.append('photo', {
+    uri: photo.uri,
+    type: photo.type || 'image/jpeg',
+    name: photo.fileName || 'delivery-proof.jpg',
+  } as unknown as Blob);
+  const payload = (await request(`/rider/orders/${encodeURIComponent(number)}/proof`, {
+    method: 'POST',
+    body: form,
+  })) as { proof: { id: string; createdAt: string }; order: Record<string, unknown> };
+  return { ...payload, order: normalizeOrder(payload.order) };
+}
+
+function arrayBufferToBase64(buffer: ArrayBuffer) {
+  const bytes = new Uint8Array(buffer);
+  let binary = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  const encode = (globalThis as typeof globalThis & { btoa: (value: string) => string }).btoa;
+  return encode(binary);
+}
+
+/** Authenticated proof download — returns a data URI. Never uses public storage URLs. */
+export async function downloadDeliveryProof(number: string, proofId: string) {
+  const headers = new Headers();
+  if (token) headers.set('Authorization', `Bearer ${token}`);
+  const candidates = getApiCandidates();
+  const bases = [API_BASE, ...candidates.filter((candidate) => candidate !== API_BASE)];
+  let lastError: unknown;
+  for (const base of bases) {
+    try {
+      const response = await fetchOnce(
+        base,
+        `/rider/orders/${encodeURIComponent(number)}/proof/${encodeURIComponent(proofId)}`,
+        { method: 'GET' },
+        headers,
+        30000,
+      );
+      API_BASE = base;
+      if (!response.ok) {
+        let message = `Request failed (${response.status})`;
+        try {
+          const payload = (await response.json()) as { message?: string };
+          if (payload.message) message = payload.message;
+        } catch {
+          /* ignore */
+        }
+        const error = new Error(message) as ApiError;
+        error.status = response.status;
+        throw error;
+      }
+      const mime = response.headers.get('content-type') || 'image/jpeg';
+      const buffer = await response.arrayBuffer();
+      return `data:${mime};base64,${arrayBufferToBase64(buffer)}`;
+    } catch (error) {
+      if (error instanceof Error && 'status' in error) throw error;
+      lastError = error;
+      if (!isTransportFailure(error)) throw error;
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error('Network request failed');
+}
+
+export async function loadCodWallet() {
+  return request('/rider/cod/wallet') as Promise<{
+    unsubmittedTotal: number;
+    eligible: Array<{
+      orderNumber: string;
+      collectedAmount: number;
+      collectedAt: string;
+      customerName: string;
+    }>;
+    submitted: Array<{
+      orderNumber: string;
+      collectedAmount: number;
+      collectedAt: string;
+      submissionId: string | null;
+    }>;
+  }>;
+}
+
+export async function loadCodSubmissions() {
+  const payload = (await request('/rider/cod/submissions')) as {
+    submissions: Array<{
+      id: string;
+      reference: string;
+      amount: number;
+      status: string;
+      createdAt: string;
+      orderNumbers: string[];
+      outstanding: number;
+    }>;
+  };
+  return payload.submissions ?? [];
+}
+
+export async function submitCodCash(orderNumbers: string[], note?: string) {
+  const payload = (await request('/rider/cod/submissions', {
+    method: 'POST',
+    body: JSON.stringify({ orderNumbers, note }),
+  })) as { submission: Record<string, unknown> };
+  return payload.submission;
+}
+
 export async function postRiderLocation(latitude: number, longitude: number) {
   return request('/rider/location', {
     method: 'POST',
@@ -334,11 +616,28 @@ export async function loadRiderNotifications() {
   return payload;
 }
 
-export async function markRiderNotificationsRead(all = true) {
+export async function markRiderNotificationsRead(all = true, ids?: string[]) {
   return request('/rider/notifications/read', {
     method: 'POST',
-    body: JSON.stringify({ all }),
+    body: JSON.stringify(ids?.length ? { ids } : { all }),
   });
+}
+
+export async function registerRiderPushToken(
+  token: string,
+  platform: 'android' | 'ios' = 'android',
+) {
+  return request('/rider/push-token', {
+    method: 'POST',
+    body: JSON.stringify({ token, platform }),
+  }) as Promise<{ ok: boolean; id: string; platform: string; updatedAt: string }>;
+}
+
+export async function clearRiderPushToken(token?: string) {
+  return request('/rider/push-token', {
+    method: 'DELETE',
+    body: JSON.stringify(token ? { token } : { all: true }),
+  }) as Promise<{ ok: boolean }>;
 }
 
 /** Existing backend order messaging — used when product UI supports it. */
