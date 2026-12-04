@@ -10,7 +10,7 @@ import { useAuth } from '../context/AuthContext';
 import { useI18n } from '../context/I18nContext';
 import { useOnline, type AvailabilityMode } from '../context/OnlineContext';
 import { useTheme } from '../context/ThemeContext';
-import { postRiderLocation, resolveMediaUrl } from '../lib/api';
+import { postRiderLocation, resolveMediaUrl, setRiderAvailability } from '../lib/api';
 import { ensureLocationPermission, getCurrentPosition } from '../lib/location';
 import { getPushSetupStatus } from '../lib/pushNotifications';
 import type { AppStackParamList } from '../navigation/types';
@@ -47,7 +47,7 @@ export function ProfileScreen() {
       const pos = await getCurrentPosition();
       const result = await postRiderLocation(pos.latitude, pos.longitude);
       setMsg(`Location updated at ${new Date(result.recordedAt).toLocaleTimeString()}`);
-      if (mode !== 'online') setMode('online');
+      // Do not flip availability — a manual GPS ping must not make an offline rider assignable.
     } catch (err) {
       setMsg(err instanceof Error ? err.message : 'GPS update failed');
     } finally {
@@ -58,7 +58,12 @@ export function ProfileScreen() {
   const confirmLogout = async () => {
     setLoggingOut(true);
     try {
-      setOnline(false);
+      // Go offline before token clear so auto-assign stops seeing this rider.
+      try {
+        await setRiderAvailability({ online: false, onBreak: false });
+      } catch {
+        /* still sign out locally */
+      }
       await signOut();
       setLogoutOpen(false);
     } catch (err) {

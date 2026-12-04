@@ -15,6 +15,7 @@ import {
   loadRiderMe,
   loginRider,
   restoreRiderSession,
+  setRiderAvailability,
 } from '../lib/api';
 import {
   bootstrapRiderPush,
@@ -136,6 +137,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const signOut = useCallback(async () => {
+    // Mark offline before clearing the token so checkout auto-assign stops selecting this rider.
+    await setRiderAvailability({ online: false, onBreak: false }).catch(() => undefined);
     await unregisterPushTokenOnLogout().catch(() => undefined);
     await clearRiderSession();
     setAuthed(false);

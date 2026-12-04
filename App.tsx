@@ -141,11 +141,11 @@ function GpsHeartbeat() {
 /** While FCM is pending company Firebase setup, sync real inbox rows to system banners in-foreground. */
 function NotificationHeartbeat() {
   const { authed } = useAuth();
-  const { tracking } = useOnline();
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
 
   useEffect(() => {
-    if (!authed || !tracking) {
+    // Inbox sync must run whenever authenticated — including offline/break with active trips.
+    if (!authed) {
       if (timer.current) clearInterval(timer.current);
       return;
     }
@@ -164,7 +164,7 @@ function NotificationHeartbeat() {
       cancelled = true;
       if (timer.current) clearInterval(timer.current);
     };
-  }, [authed, tracking]);
+  }, [authed]);
 
   return null;
 }
