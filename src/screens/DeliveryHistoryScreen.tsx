@@ -63,29 +63,44 @@ export function DeliveryHistoryScreen() {
   return (
     <View style={[styles.screen, { paddingTop: insets.top + 8 }]}>
       <View style={styles.header}>
-        <Pressable onPress={() => navigation.goBack()}>
-          <Text style={styles.back}>{t('common.back')}</Text>
+        <Pressable
+          onPress={() => navigation.goBack()}
+          hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel={t('common.back')}
+          style={styles.backBtn}
+        >
+          <Text style={styles.backArrow}>←</Text>
         </Pressable>
         <Text style={styles.title}>{t('history.title')}</Text>
-        <View style={{ width: 48 }} />
+        <View style={styles.headerSpacer} />
       </View>
 
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
-        {FILTERS.map((filter) => (
-          <Pressable
-            key={filter.id}
-            style={[styles.chip, status === filter.id && styles.chipOn]}
-            onPress={() => setStatus(filter.id)}
-          >
-            <Text style={[styles.chipText, status === filter.id && styles.chipTextOn]}>
-              {t(filter.labelKey)}
-            </Text>
-          </Pressable>
-        ))}
-      </ScrollView>
+      <View style={styles.chipBar}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={styles.chipScroll}
+          contentContainerStyle={styles.chips}
+        >
+          {FILTERS.map((filter) => {
+            const on = status === filter.id;
+            return (
+              <Pressable
+                key={filter.id}
+                style={[styles.chip, on && styles.chipOn]}
+                onPress={() => setStatus(filter.id)}
+              >
+                <Text style={[styles.chipText, on && styles.chipTextOn]}>{t(filter.labelKey)}</Text>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+      </View>
 
       <ScrollView
-        contentContainerStyle={{ paddingHorizontal: spacing.xl, paddingBottom: 40 }}
+        style={styles.list}
+        contentContainerStyle={styles.listContent}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} />}
       >
         {error ? <Text style={styles.error}>{error}</Text> : null}
@@ -106,19 +121,24 @@ export function DeliveryHistoryScreen() {
               <Card style={[styles.card, { backgroundColor: colors.surface }]}>
                 <View style={styles.rowTop}>
                   <Text style={styles.orderId}>{item.orderNumber}</Text>
-                  <Text style={styles.status}>{item.status.replace(/_/g, ' ')}</Text>
+                  <View style={styles.statusPill}>
+                    <Text style={styles.status}>{item.status.replace(/_/g, ' ')}</Text>
+                  </View>
                 </View>
-                <Text style={styles.meta}>{item.customerName}</Text>
+                <Text style={styles.customer}>{item.customerName}</Text>
                 <Text style={styles.meta} numberOfLines={2}>
                   {item.addressLine || '—'}
                 </Text>
-                <Text style={styles.meta}>
-                  {item.deliveredAt
-                    ? new Date(item.deliveredAt).toLocaleString()
-                    : new Date(item.createdAt).toLocaleString()}
-                  {' · '}
-                  {t('history.fee')} {formatMoney(item.deliveryFee)}
-                </Text>
+                <View style={styles.footerRow}>
+                  <Text style={styles.meta}>
+                    {item.deliveredAt
+                      ? new Date(item.deliveredAt).toLocaleString()
+                      : new Date(item.createdAt).toLocaleString()}
+                  </Text>
+                  <Text style={styles.fee}>
+                    {t('history.fee')} {formatMoney(item.deliveryFee)}
+                  </Text>
+                </View>
                 {item.reason ? <Text style={styles.reason}>{item.reason}</Text> : null}
               </Card>
             </Pressable>
@@ -136,31 +156,63 @@ function createStyles(colors: AppColors) {
       paddingHorizontal: spacing.xl,
       flexDirection: 'row',
       alignItems: 'center',
-      justifyContent: 'space-between',
-      marginBottom: 8,
+      marginBottom: spacing.sm,
     },
-    back: { color: colors.primary, fontWeight: '800', width: 48 },
-    title: { ...typography.title, fontSize: 18, color: colors.text },
-    chips: { paddingHorizontal: spacing.xl, gap: 8, paddingBottom: 10 },
+    backBtn: { paddingVertical: 4, paddingRight: 8, width: 40 },
+    backArrow: { color: colors.primary, fontWeight: '700', fontSize: 18 },
+    title: { ...typography.title, fontSize: 18, color: colors.text, flex: 1, textAlign: 'center' },
+    headerSpacer: { width: 40 },
+    chipBar: {
+      flexGrow: 0,
+      flexShrink: 0,
+      marginBottom: spacing.sm,
+    },
+    chipScroll: {
+      flexGrow: 0,
+    },
+    chips: {
+      paddingHorizontal: spacing.xl,
+      alignItems: 'center',
+      gap: 8,
+      paddingVertical: 2,
+    },
     chip: {
-      paddingHorizontal: 12,
-      paddingVertical: 8,
+      height: 34,
+      paddingHorizontal: 14,
       borderRadius: radii.pill,
       backgroundColor: colors.surface,
       borderWidth: 1,
       borderColor: colors.border,
-      marginRight: 8,
+      alignItems: 'center',
+      justifyContent: 'center',
     },
     chipOn: { backgroundColor: colors.primary, borderColor: colors.primary },
     chipText: { fontWeight: '700', color: colors.textSecondary, fontSize: 12 },
     chipTextOn: { color: '#fff' },
+    list: { flex: 1 },
+    listContent: { paddingHorizontal: spacing.xl, paddingBottom: 40 },
     error: { color: colors.danger, marginBottom: 8, fontWeight: '600' },
     empty: { color: colors.textSecondary },
     card: { marginBottom: 10, ...shadows.card },
-    rowTop: { flexDirection: 'row', justifyContent: 'space-between', gap: 8 },
-    orderId: { fontWeight: '800', color: colors.text },
-    status: { color: colors.primary, fontWeight: '700', textTransform: 'capitalize' },
+    rowTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
+    orderId: { fontWeight: '800', color: colors.text, fontSize: 15 },
+    statusPill: {
+      paddingHorizontal: 8,
+      paddingVertical: 3,
+      borderRadius: radii.pill,
+      backgroundColor: colors.primarySoft || 'rgba(16,185,129,0.12)',
+    },
+    status: { color: colors.primary, fontWeight: '700', textTransform: 'capitalize', fontSize: 11 },
+    customer: { marginTop: 8, color: colors.text, fontWeight: '600', fontSize: 14 },
     meta: { marginTop: 4, color: colors.textSecondary, fontSize: 13 },
+    footerRow: {
+      marginTop: 10,
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      gap: 8,
+    },
+    fee: { color: colors.text, fontWeight: '700', fontSize: 13 },
     reason: { marginTop: 8, color: colors.warning, fontWeight: '600', fontSize: 12 },
   });
 }

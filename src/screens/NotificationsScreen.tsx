@@ -74,7 +74,16 @@ export function NotificationsScreen() {
   return (
     <View style={{ flex: 1, backgroundColor: colors.background, paddingTop: insets.top + 8 }}>
       <View style={styles.header}>
-        <Text style={[typography.title, { color: colors.text, fontSize: 20 }]}>
+        <Pressable
+          onPress={() => navigation.goBack()}
+          hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel={t('common.back')}
+          style={styles.backBtn}
+        >
+          <Text style={{ color: colors.primary, fontWeight: '700', fontSize: 18 }}>←</Text>
+        </Pressable>
+        <Text style={[typography.title, { color: colors.text, fontSize: 20, flex: 1 }]}>
           {t('notifications.title')}
         </Text>
         <Pressable
@@ -134,9 +143,13 @@ const styles = StyleSheet.create({
   header: {
     paddingHorizontal: spacing.xl,
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
+    gap: spacing.sm,
     marginBottom: spacing.sm,
+  },
+  backBtn: {
+    paddingVertical: 4,
+    paddingRight: 4,
   },
   card: {
     borderRadius: radii.lg,
