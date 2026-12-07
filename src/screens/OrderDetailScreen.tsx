@@ -23,11 +23,11 @@ import {
   confirmRiderOrder,
   deliverRiderOrder,
   downloadDeliveryProof,
+  isTransportFailure,
   loadOrderMessages,
   loadRiderOrder,
   pickupRiderOrder,
   postOrderMessage,
-  postRiderLocation,
   rejectRiderOrder,
   reportDeliveryException,
   requestDeliveryOtp,
@@ -36,7 +36,7 @@ import {
   type ApiError,
   type DeliveryExceptionReason,
 } from '../lib/api';
-import { ensureLocationPermission, getCurrentPosition } from '../lib/location';
+import { pingRiderGpsNow } from '../lib/riderGps';
 import {
   formatEtaLabel,
   openGoogleMapsNavigation,
@@ -149,18 +149,8 @@ export function OrderDetailScreen({ route, navigation }: Props) {
     }, [refresh]),
   );
 
-  const pushGps = async () => {
-    try {
-      const allowed = await ensureLocationPermission();
-      if (!allowed) return;
-      const pos = await getCurrentPosition();
-      await postRiderLocation(pos.latitude, pos.longitude);
-    } catch {
-      /* GPS optional for status updates */
-    }
-  };
-
   const runAction = async (action: 'confirm' | 'pickup' | 'deliver') => {
+    if (acting) return;
     if (action === 'deliver') {
       const verification = order?.deliveryVerification;
       if (verification?.otpRequired && !verification.otpVerified) {
@@ -175,36 +165,40 @@ export function OrderDetailScreen({ route, navigation }: Props) {
     setActing(true);
     setError('');
     try {
-      await pushGps();
-      let updated: RiderOrder;
+      await pingRiderGpsNow(true).catch(() => undefined);
       if (action === 'deliver' && order?.cod?.isCod) {
         const collected = Number(codAmount);
         if (!Number.isFinite(collected)) {
           throw new Error('Enter the COD amount collected from the customer');
         }
-        updated = withNextAction(
-          await deliverRiderOrder(number, {
-            collectedAmount: collected,
-            note: codNote.trim() || undefined,
-          }),
-        );
+        await deliverRiderOrder(number, {
+          collectedAmount: collected,
+          note: codNote.trim() || undefined,
+        });
         Alert.alert('Delivered', 'COD collection recorded and order marked delivered.');
       } else if (action === 'confirm') {
-        updated = withNextAction(await confirmRiderOrder(number));
+        await confirmRiderOrder(number);
       } else if (action === 'pickup') {
-        updated = withNextAction(await pickupRiderOrder(number));
+        await pickupRiderOrder(number);
       } else {
-        updated = withNextAction(await deliverRiderOrder(number));
+        await deliverRiderOrder(number);
       }
-      setOrder(updated);
+      // Always re-read from backend so OTP/POD/nextAction stay authoritative.
+      const detail = withNextAction(await loadRiderOrder(number));
+      setOrder(detail);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Action failed');
+      if (isTransportFailure(err)) {
+        setError('Network unavailable. Check connection and retry — status was not changed.');
+      } else {
+        setError(err instanceof Error ? err.message : 'Action failed');
+      }
     } finally {
       setActing(false);
     }
   };
 
   const runReject = async () => {
+    if (acting) return;
     const reason = rejectReason.trim();
     if (reason.length < 3) {
       setError('Enter a meaningful rejection reason (at least 3 characters)');
@@ -218,7 +212,11 @@ export function OrderDetailScreen({ route, navigation }: Props) {
         { text: 'OK', onPress: () => navigation.goBack() },
       ]);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not decline order');
+      if (isTransportFailure(err)) {
+        setError('Network unavailable. Check connection and retry — status was not changed.');
+      } else {
+        setError(err instanceof Error ? err.message : 'Could not decline order');
+      }
     } finally {
       setActing(false);
     }

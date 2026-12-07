@@ -8,11 +8,10 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { AuthProvider, useAuth } from './src/context/AuthContext';
 import { I18nProvider, useI18n } from './src/context/I18nContext';
-import { OnlineProvider, useOnline } from './src/context/OnlineContext';
+import { OnlineProvider } from './src/context/OnlineContext';
 import { ThemeProvider, useTheme } from './src/context/ThemeContext';
-import { ensureLocationPermission, getCurrentPosition } from './src/lib/location';
-import { postRiderLocation } from './src/lib/api';
 import { syncInboxToSystemNotifications } from './src/lib/pushNotifications';
+import { startRiderGpsLoop, stopRiderGpsLoop } from './src/lib/riderGps';
 import { navigationRef } from './src/navigation/navigationRef';
 import type { AppStackParamList, AuthStackParamList, MainTabParamList } from './src/navigation/types';
 import { CodCashScreen } from './src/screens/CodCashScreen';
@@ -106,34 +105,24 @@ function MainTabs() {
   );
 }
 
+/**
+ * Single GPS loop for authenticated riders.
+ * Posts to POST /rider/location only while an assigned delivery is active.
+ * Availability (online/break) no longer drives continuous GPS by itself.
+ */
 function GpsHeartbeat() {
   const { authed } = useAuth();
-  const { tracking } = useOnline();
-  const timer = useRef<ReturnType<typeof setInterval> | null>(null);
 
   useEffect(() => {
-    if (!authed || !tracking) {
-      if (timer.current) clearInterval(timer.current);
+    if (!authed) {
+      stopRiderGpsLoop();
       return;
     }
-    let cancelled = false;
-    const ping = async () => {
-      try {
-        const allowed = await ensureLocationPermission();
-        if (!allowed || cancelled) return;
-        const pos = await getCurrentPosition();
-        await postRiderLocation(pos.latitude, pos.longitude);
-      } catch {
-        /* optional between actions */
-      }
-    };
-    void ping();
-    timer.current = setInterval(() => void ping(), 45000);
+    startRiderGpsLoop();
     return () => {
-      cancelled = true;
-      if (timer.current) clearInterval(timer.current);
+      stopRiderGpsLoop();
     };
-  }, [authed, tracking]);
+  }, [authed]);
 
   return null;
 }

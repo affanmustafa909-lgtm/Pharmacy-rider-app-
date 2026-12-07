@@ -54,6 +54,10 @@ yarn-error.log
 *.jks
 *.pem
 google-services.json
+*-firebase-adminsdk-*.json
+*serviceAccount*.json
+*service-account*.json
+firebase-service-account.json
 
 # Logs and temp
 *.log

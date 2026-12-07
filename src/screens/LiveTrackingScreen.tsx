@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -6,10 +6,14 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WebView } from 'react-native-webview';
 
 import { useI18n } from '../context/I18nContext';
-import { useOnline } from '../context/OnlineContext';
 import { useTheme } from '../context/ThemeContext';
-import { loadRiderOrder, postRiderLocation } from '../lib/api';
-import { ensureLocationPermission, getCurrentPosition } from '../lib/location';
+import { loadRiderOrder } from '../lib/api';
+import {
+  getGpsSnapshot,
+  pingRiderGpsNow,
+  subscribeGps,
+  type GpsSnapshot,
+} from '../lib/riderGps';
 import { statusBadge } from '../lib/orderStatus';
 import type { RiderOrder } from '../types';
 import type { AppColors } from '../theme';
@@ -36,46 +40,50 @@ L.circleMarker([${lat},${lng}],{radius:10,color:'#0F8A6A',fillColor:'#17A589',fi
 export function LiveTrackingScreen({ route, navigation }: Props) {
   const { number } = route.params;
   const insets = useSafeAreaInsets();
-  const { tracking: online } = useOnline();
   const { t } = useI18n();
   const { colors } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
   const [order, setOrder] = useState<RiderOrder | null>(null);
-  const [coords, setCoords] = useState<{ latitude: number; longitude: number } | null>(null);
+  const [gps, setGps] = useState<GpsSnapshot>(getGpsSnapshot());
   const [error, setError] = useState('');
+
+  useEffect(() => subscribeGps(setGps), []);
 
   const refresh = useCallback(async () => {
     try {
       const detail = await loadRiderOrder(number);
       setOrder(detail);
-      if (!online) {
-        setCoords(null);
-        setError(t('tracking.offline'));
-        return;
-      }
-      const allowed = await ensureLocationPermission();
-      if (!allowed) {
-        setCoords(null);
+      await pingRiderGpsNow(false);
+      const snap = getGpsSnapshot();
+      if (snap.status === 'permission_denied') {
         setError(t('map.enableLocation'));
-        return;
+      } else if (snap.status === 'gps_disabled') {
+        setError(t('gps.disabled'));
+      } else if (snap.status === 'network_error') {
+        setError(t('gps.network'));
+      } else if (snap.status === 'no_active_delivery') {
+        setError(t('map.noActive'));
+      } else {
+        setError(snap.status === 'error' ? snap.message : '');
       }
-      const pos = await getCurrentPosition();
-      setCoords(pos);
-      setError('');
-      await postRiderLocation(pos.latitude, pos.longitude).catch(() => undefined);
     } catch (err) {
-      setCoords(null);
       setError(err instanceof Error ? err.message : t('common.error'));
     }
-  }, [number, online, t]);
+  }, [number, t]);
 
   useFocusEffect(
     useCallback(() => {
       void refresh();
+      // Map UI refresh only — GPS posts go through the shared riderGps loop.
       const id = setInterval(() => void refresh(), 20000);
       return () => clearInterval(id);
     }, [refresh]),
   );
+
+  const coords =
+    gps.latitude != null && gps.longitude != null
+      ? { latitude: gps.latitude, longitude: gps.longitude }
+      : null;
 
   const badge = order ? statusBadge(order.status, colors, t) : null;
   const activeIndex =

@@ -188,10 +188,10 @@ export function OnlineToggle({
         : labels?.offline || 'You are Offline';
   const subtitle =
     current === 'break'
-      ? 'GPS paused · auto-assignments skipped'
+      ? 'On break · auto-assignments skipped'
       : current === 'online'
-        ? 'GPS updates are active for customer tracking'
-        : 'GPS updates paused';
+        ? 'Available for assignments · live GPS runs during active deliveries'
+        : 'Offline · auto-assignments paused';
 
   return (
     <Card

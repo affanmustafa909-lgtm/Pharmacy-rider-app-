@@ -10,7 +10,7 @@ type OnlineState = {
   online: boolean;
   onBreak: boolean;
   mode: AvailabilityMode;
-  /** True when GPS heartbeat should run (online and not on break). */
+  /** True when rider is online and not on break (availability for assignments). Live GPS is controlled separately by active deliveries. */
   tracking: boolean;
   busy: boolean;
   setOnline: (value: boolean) => void;
