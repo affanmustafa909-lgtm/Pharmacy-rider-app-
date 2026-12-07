@@ -5,6 +5,19 @@ import notifee, {
   AuthorizationStatus,
   EventType,
 } from '@notifee/react-native';
+import {
+  deleteToken,
+  getInitialNotification,
+  getMessaging,
+  getToken,
+  onMessage,
+  onNotificationOpenedApp,
+  onTokenRefresh,
+  registerDeviceForRemoteMessages,
+  requestPermission as requestMessagingPermission,
+  setBackgroundMessageHandler,
+  type RemoteMessage,
+} from '@react-native-firebase/messaging';
 
 import { navigateToOrderDetail } from '../navigation/navigationRef';
 import {
@@ -22,6 +35,36 @@ function orderNumberFromData(data?: Record<string, unknown> | null): string {
   return '';
 }
 
+function isOrderAccessible(data?: Record<string, unknown> | null): boolean {
+  if (!data) return false;
+  if (data.orderAccessible === false || data.orderAccessible === 'false') return false;
+  if (data.orderAccessible === true || data.orderAccessible === 'true') return true;
+  // FCM payloads from backend omit orderAccessible; presence of orderNumber from
+  // a rider-targeted push is enough to open details — ownership is re-checked by API.
+  if (typeof data.orderNumber === 'string' && data.orderNumber.trim()) return true;
+  if (typeof data.number === 'string' && data.number.trim()) return true;
+  return false;
+}
+
+function openOrderFromData(data?: Record<string, unknown> | null) {
+  const orderNumber = orderNumberFromData(data);
+  if (!orderNumber) return;
+  if (!isOrderAccessible(data)) return;
+  navigateToOrderDetail(orderNumber);
+}
+
+function remoteDataAsRecord(
+  data?: Record<string, unknown> | null,
+): Record<string, unknown> | undefined {
+  if (!data) return undefined;
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(data)) {
+    if (value == null) continue;
+    out[key] = value;
+  }
+  return out;
+}
+
 /**
  * Channel id bumped to v2: the previous `hera_rider_orders` channel referenced a
  * missing `rider_notify` raw sound, which made banners silent on Android.
@@ -32,14 +75,24 @@ export const RIDER_ORDER_CHANNEL_ID = 'hera_rider_orders_v2';
 const presentedIds = new Set<string>();
 let bootstrapped = false;
 let permissionDenied = false;
-let fcmUnavailableReason =
-  'Firebase Cloud Messaging is not wired yet. Add android/app/google-services.json from the company Firebase project and install @react-native-firebase/messaging to enable background/terminated push.';
+let fcmUnavailableReason = '';
+let unsubscribeTokenRefresh: (() => void) | null = null;
+let unsubscribeForegroundMessage: (() => void) | null = null;
+let unsubscribeOpenedApp: (() => void) | null = null;
+let lastRegisteredToken = '';
+let backgroundHandlersRegistered = false;
+
+function messagingInstance() {
+  return getMessaging();
+}
 
 export function getPushSetupStatus() {
   return {
     permissionDenied,
     fcmUnavailableReason,
     channelId: RIDER_ORDER_CHANNEL_ID,
+    tokenRegistered: Boolean(lastRegisteredToken) && !fcmUnavailableReason,
+    messagingReady: true,
   };
 }
 
@@ -66,6 +119,12 @@ export async function requestNotificationPermission(): Promise<boolean> {
       permissionDenied = true;
       return false;
     }
+  }
+
+  try {
+    await requestMessagingPermission(messagingInstance());
+  } catch {
+    /* Android may no-op; Notifee path below remains authoritative for UI permission */
   }
 
   const settings = await notifee.requestPermission();
@@ -111,62 +170,105 @@ export async function displayRiderNotification(input: {
   });
 }
 
+async function displayFromRemoteMessage(remoteMessage: RemoteMessage) {
+  const id =
+    remoteMessage.messageId ||
+    remoteMessage.data?.notificationId ||
+    `fcm-${Date.now()}`;
+  const title =
+    remoteMessage.notification?.title || remoteMessage.data?.title || 'Hera Rider';
+  const body =
+    remoteMessage.notification?.body ||
+    remoteMessage.data?.body ||
+    'New delivery update';
+  await displayRiderNotification({
+    id: String(id),
+    title: String(title),
+    body: String(body),
+    data: remoteDataAsRecord(remoteMessage.data),
+  });
+}
+
+async function persistToken(token: string) {
+  if (!token) throw new Error('FCM returned an empty token');
+  await registerRiderPushToken(token, Platform.OS === 'ios' ? 'ios' : 'android');
+  lastRegisteredToken = token;
+  fcmUnavailableReason = '';
+}
+
 /**
- * Attempt FCM token registration when @react-native-firebase/messaging is installed
- * and google-services.json is present. Otherwise keeps local/in-app notification path only.
+ * Register FCM token with backend and wire foreground / open handlers.
+ * Background handler must already be registered from index.js.
  */
 export async function registerPushTokenWithBackend(): Promise<{
   registered: boolean;
   reason?: string;
 }> {
   try {
-    // Lazy require so the app still runs before Firebase packages are added.
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const messagingModule = require('@react-native-firebase/messaging') as {
-      default: () => {
-        requestPermission: () => Promise<number>;
-        getToken: () => Promise<string>;
-        onTokenRefresh: (cb: (token: string) => void) => () => void;
-      };
-    };
-    const instance = messagingModule.default();
-    await instance.requestPermission();
-    const token = await instance.getToken();
-    if (!token) {
-      return { registered: false, reason: 'FCM returned an empty token' };
+    const allowed = await requestNotificationPermission();
+    if (!allowed) {
+      fcmUnavailableReason = 'Notification permission denied';
+      return { registered: false, reason: fcmUnavailableReason };
     }
-    await registerRiderPushToken(token, Platform.OS === 'ios' ? 'ios' : 'android');
-    fcmUnavailableReason = '';
-    instance.onTokenRefresh((next) => {
-      void registerRiderPushToken(next, Platform.OS === 'ios' ? 'ios' : 'android').catch(
-        () => undefined,
-      );
+
+    const messaging = messagingInstance();
+
+    if (Platform.OS === 'ios') {
+      await registerDeviceForRemoteMessages(messaging);
+    }
+
+    const token = await getToken(messaging);
+    await persistToken(token);
+
+    unsubscribeTokenRefresh?.();
+    unsubscribeTokenRefresh = onTokenRefresh(messaging, (next: string) => {
+      void persistToken(next).catch(() => undefined);
     });
+
+    unsubscribeForegroundMessage?.();
+    unsubscribeForegroundMessage = onMessage(messaging, async (remoteMessage: RemoteMessage) => {
+      // Foreground: system tray does not show notification payloads — use Notifee.
+      await displayFromRemoteMessage(remoteMessage);
+    });
+
+    unsubscribeOpenedApp?.();
+    unsubscribeOpenedApp = onNotificationOpenedApp(messaging, (remoteMessage: RemoteMessage) => {
+      openOrderFromData(remoteDataAsRecord(remoteMessage.data));
+    });
+
+    const initial = await getInitialNotification(messaging).catch(() => null);
+    if (initial?.data) {
+      setTimeout(() => openOrderFromData(remoteDataAsRecord(initial.data)), 450);
+    }
+
     return { registered: true };
   } catch (error) {
     const reason =
       error instanceof Error
-        ? `${fcmUnavailableReason} (${error.message})`
-        : fcmUnavailableReason;
+        ? `FCM token registration failed: ${error.message}`
+        : 'FCM token registration failed';
+    fcmUnavailableReason = reason;
     return { registered: false, reason };
   }
 }
 
 export async function unregisterPushTokenOnLogout() {
+  unsubscribeTokenRefresh?.();
+  unsubscribeTokenRefresh = null;
+  unsubscribeForegroundMessage?.();
+  unsubscribeForegroundMessage = null;
+  unsubscribeOpenedApp?.();
+  unsubscribeOpenedApp = null;
+
   try {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const messagingModule = require('@react-native-firebase/messaging') as {
-      default: () => {
-        getToken: () => Promise<string>;
-        deleteToken: () => Promise<void>;
-      };
-    };
-    const instance = messagingModule.default();
-    const token = await instance.getToken().catch(() => '');
+    const messaging = messagingInstance();
+    const token = lastRegisteredToken || (await getToken(messaging).catch(() => ''));
     await clearRiderPushToken(token || undefined);
-    if (token) await instance.deleteToken().catch(() => undefined);
+    if (token) await deleteToken(messaging).catch(() => undefined);
   } catch {
     await clearRiderPushToken(undefined).catch(() => undefined);
+  } finally {
+    lastRegisteredToken = '';
   }
 }
 
@@ -175,42 +277,69 @@ export async function syncInboxToSystemNotifications() {
   const payload = await loadRiderNotifications();
   const unread = (payload.notifications || []).filter((item) => !item.read);
   for (const item of unread.slice(0, 10)) {
+    const data =
+      item.data && typeof item.data === 'object'
+        ? {
+            ...(item.data as Record<string, unknown>),
+            orderAccessible: item.orderAccessible === true,
+            type: (item.data as Record<string, unknown>).type ?? item.type,
+          }
+        : { type: item.type, orderAccessible: item.orderAccessible === true };
     await displayRiderNotification({
       id: item.id,
       title: item.title,
       body: item.body,
-      data:
-        item.data && typeof item.data === 'object'
-          ? (item.data as Record<string, unknown>)
-          : { type: item.type },
+      data,
     });
   }
   return payload;
+}
+
+function wireNotifeePressHandlers() {
+  notifee.onForegroundEvent(({ type, detail }) => {
+    if (type !== EventType.PRESS) return;
+    openOrderFromData(detail.notification?.data as Record<string, unknown> | undefined);
+  });
+
+  notifee
+    .getInitialNotification()
+    .then((initial) => {
+      openOrderFromData(initial?.notification?.data as Record<string, unknown> | undefined);
+    })
+    .catch(() => undefined);
+}
+
+/** Called from index.js so background taps work even before React mounts. */
+export function registerNotifeeBackgroundHandler() {
+  notifee.onBackgroundEvent(async ({ type, detail }) => {
+    if (type !== EventType.PRESS) return;
+    const data = detail.notification?.data as Record<string, unknown> | undefined;
+    setTimeout(() => openOrderFromData(data), 600);
+  });
+}
+
+/**
+ * Must run in index.js before AppRegistry.
+ * Handles data-only FCM while backgrounded. Notification+data messages are also
+ * shown by the system tray; we still display via Notifee when notification is absent.
+ */
+export function registerFcmBackgroundHandler() {
+  if (backgroundHandlersRegistered) return;
+  backgroundHandlersRegistered = true;
+
+  setBackgroundMessageHandler(messagingInstance(), async (remoteMessage: RemoteMessage) => {
+    await ensureRiderNotificationChannel();
+    if (!remoteMessage.notification) {
+      await displayFromRemoteMessage(remoteMessage);
+    }
+  });
 }
 
 export async function bootstrapRiderPush() {
   if (bootstrapped) return getPushSetupStatus();
   bootstrapped = true;
   await ensureRiderNotificationChannel();
-  await requestNotificationPermission();
   await registerPushTokenWithBackend();
-
-  notifee.onForegroundEvent(({ type, detail }) => {
-    if (type !== EventType.PRESS) return;
-    const orderNumber = orderNumberFromData(
-      detail.notification?.data as Record<string, unknown> | undefined,
-    );
-    if (orderNumber) navigateToOrderDetail(orderNumber);
-  });
-
-  notifee.getInitialNotification().then((initial) => {
-    const orderNumber = orderNumberFromData(
-      initial?.notification?.data as Record<string, unknown> | undefined,
-    );
-    if (orderNumber) {
-      setTimeout(() => navigateToOrderDetail(orderNumber), 400);
-    }
-  }).catch(() => undefined);
-
+  wireNotifeePressHandlers();
   return getPushSetupStatus();
 }

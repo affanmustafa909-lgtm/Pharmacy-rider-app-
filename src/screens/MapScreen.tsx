@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -9,7 +9,12 @@ import { PrimaryButton } from '../components/ui';
 import { useI18n } from '../context/I18nContext';
 import { useTheme } from '../context/ThemeContext';
 import { loadRiderOrders } from '../lib/api';
-import { ensureLocationPermission, getCurrentPosition } from '../lib/location';
+import {
+  getGpsSnapshot,
+  pingRiderGpsNow,
+  subscribeGps,
+  type GpsSnapshot,
+} from '../lib/riderGps';
 import { isInProgress, statusBadge } from '../lib/orderStatus';
 import type { RiderOrder } from '../types';
 import type { AppColors } from '../theme';
@@ -39,8 +44,10 @@ export function MapScreen() {
   const { colors } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
   const [order, setOrder] = useState<RiderOrder | null>(null);
-  const [coords, setCoords] = useState<{ latitude: number; longitude: number } | null>(null);
+  const [gps, setGps] = useState<GpsSnapshot>(getGpsSnapshot());
   const [error, setError] = useState('');
+
+  useEffect(() => subscribeGps(setGps), []);
 
   const refresh = useCallback(async () => {
     setError('');
@@ -52,11 +59,13 @@ export function MapScreen() {
         rows[0] ||
         null;
       setOrder(active);
-      const allowed = await ensureLocationPermission();
-      if (allowed) {
-        const pos = await getCurrentPosition();
-        setCoords(pos);
-      }
+      await pingRiderGpsNow(false);
+      const snap = getGpsSnapshot();
+      if (snap.status === 'permission_denied') setError(t('map.enableLocation'));
+      else if (snap.status === 'gps_disabled') setError(t('gps.disabled'));
+      else if (snap.status === 'network_error') setError(t('gps.network'));
+      else if (!active) setError(t('map.noActive'));
+      else setError('');
     } catch (err) {
       setError(err instanceof Error ? err.message : t('common.error'));
     }
@@ -67,6 +76,11 @@ export function MapScreen() {
       void refresh();
     }, [refresh]),
   );
+
+  const coords =
+    gps.latitude != null && gps.longitude != null
+      ? { latitude: gps.latitude, longitude: gps.longitude }
+      : null;
 
   const badge = order ? statusBadge(order.status, colors, t) : null;
   const steps = [

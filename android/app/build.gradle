@@ -119,3 +119,10 @@ dependencies {
 }
 
 apply from: file("../../node_modules/react-native-vector-icons/fonts.gradle")
+
+// Apply Google Services only when company Firebase config is present.
+// Without google-services.json, FCM remains inbox/foreground-only (see docs/FIREBASE_PUSH_SETUP.md).
+def googleServicesFile = file("google-services.json")
+if (googleServicesFile.exists()) {
+    apply plugin: "com.google.gms.google-services"
+}

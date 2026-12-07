@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   Pressable,
   RefreshControl,
@@ -21,6 +21,11 @@ import { useOnline, type AvailabilityMode } from '../context/OnlineContext';
 import { useTheme } from '../context/ThemeContext';
 import { loadRiderDashboard, resolveMediaUrl } from '../lib/api';
 import { formatMoney } from '../lib/orderStatus';
+import {
+  getGpsSnapshot,
+  subscribeGps,
+  type GpsSnapshot,
+} from '../lib/riderGps';
 import type { RiderDashboard } from '../types';
 import { radii, shadows, spacing, typography } from '../theme';
 import type { AppStackParamList, MainTabParamList } from '../navigation/types';
@@ -43,6 +48,9 @@ export function HomeScreen() {
   const [offlineOpen, setOfflineOpen] = useState(false);
   const [breakOpen, setBreakOpen] = useState(false);
   const [pendingMode, setPendingMode] = useState<AvailabilityMode | null>(null);
+  const [gps, setGps] = useState<GpsSnapshot>(getGpsSnapshot());
+
+  useEffect(() => subscribeGps(setGps), []);
 
   const refresh = useCallback(async () => {
     setRefreshing(true);
@@ -129,6 +137,35 @@ export function HomeScreen() {
           }}
         />
         {error ? <Text style={{ color: colors.danger, fontWeight: '600' }}>{error}</Text> : null}
+
+        {gps.status === 'permission_denied' ||
+        gps.status === 'gps_disabled' ||
+        gps.status === 'network_error' ||
+        gps.status === 'active' ? (
+          <Card
+            style={{
+              marginBottom: 12,
+              backgroundColor:
+                gps.status === 'active' ? colors.primarySoft : colors.warningSoft,
+            }}
+          >
+            <Text style={{ fontWeight: '800', color: colors.text, fontSize: 13 }}>
+              {gps.status === 'active'
+                ? t('gps.active')
+                : gps.status === 'permission_denied'
+                  ? t('gps.permission')
+                  : gps.status === 'gps_disabled'
+                    ? t('gps.disabled')
+                    : t('gps.network')}
+            </Text>
+            <Text style={{ marginTop: 4, color: colors.textSecondary, fontSize: 12 }}>
+              {gps.message}
+              {gps.lastSentAt
+                ? ` · ${new Date(gps.lastSentAt).toLocaleTimeString()}`
+                : ''}
+            </Text>
+          </Card>
+        ) : null}
 
         <Card style={[styles.heroCard, { backgroundColor: colors.primary }]}>
           <Text style={styles.heroLabel}>{t('home.todayFees')}</Text>

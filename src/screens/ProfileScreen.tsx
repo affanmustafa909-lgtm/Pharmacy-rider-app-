@@ -10,9 +10,14 @@ import { useAuth } from '../context/AuthContext';
 import { useI18n } from '../context/I18nContext';
 import { useOnline, type AvailabilityMode } from '../context/OnlineContext';
 import { useTheme } from '../context/ThemeContext';
-import { postRiderLocation, resolveMediaUrl, setRiderAvailability } from '../lib/api';
-import { ensureLocationPermission, getCurrentPosition } from '../lib/location';
+import { resolveMediaUrl, setRiderAvailability } from '../lib/api';
 import { getPushSetupStatus } from '../lib/pushNotifications';
+import {
+  getGpsSnapshot,
+  pingRiderGpsNow,
+  subscribeGps,
+  type GpsSnapshot,
+} from '../lib/riderGps';
 import type { AppStackParamList } from '../navigation/types';
 import { radii, spacing, typography } from '../theme';
 
@@ -30,6 +35,7 @@ export function ProfileScreen() {
   const [offlineOpen, setOfflineOpen] = useState(false);
   const [breakOpen, setBreakOpen] = useState(false);
   const [pendingMode, setPendingMode] = useState<AvailabilityMode | null>(null);
+  const [gps, setGps] = useState<GpsSnapshot>(getGpsSnapshot());
   const pushStatus = getPushSetupStatus();
   const photo = resolveMediaUrl(rider?.profilePhoto);
   const storePhone = rider?.storePhone || '';
@@ -38,15 +44,20 @@ export function ProfileScreen() {
     void refreshProfile().catch(() => undefined);
   }, [refreshProfile]);
 
+  useEffect(() => subscribeGps(setGps), []);
+
   const pingGps = async () => {
     setBusy(true);
     setMsg('');
     try {
-      const ok = await ensureLocationPermission();
-      if (!ok) throw new Error('Location permission denied');
-      const pos = await getCurrentPosition();
-      const result = await postRiderLocation(pos.latitude, pos.longitude);
-      setMsg(`Location updated at ${new Date(result.recordedAt).toLocaleTimeString()}`);
+      // Manual ping uses the shared GPS loop (same POST /rider/location contract).
+      await pingRiderGpsNow(true);
+      const snap = getGpsSnapshot();
+      if (snap.lastSentAt) {
+        setMsg(`Location updated at ${new Date(snap.lastSentAt).toLocaleTimeString()}`);
+      } else {
+        setMsg(snap.message || 'GPS update failed');
+      }
       // Do not flip availability — a manual GPS ping must not make an offline rider assignable.
     } catch (err) {
       setMsg(err instanceof Error ? err.message : 'GPS update failed');
@@ -159,13 +170,29 @@ export function ProfileScreen() {
         />
         {pushStatus.fcmUnavailableReason ? (
           <Text style={[styles.meta, { color: colors.textSecondary }]}>
-            Background push not configured. In-app inbox + foreground banners still work.
+            FCM not active: {pushStatus.fcmUnavailableReason}. In-app inbox still works.
           </Text>
-        ) : (
+        ) : pushStatus.tokenRegistered ? (
           <Text style={[styles.meta, { color: colors.textSecondary }]}>
             Remote FCM token registration is active.
           </Text>
+        ) : (
+          <Text style={[styles.meta, { color: colors.textSecondary }]}>
+            Firebase Messaging is installed. Sign in to register this device for push.
+          </Text>
         )}
+        <Row
+          colors={colors}
+          label="Live GPS"
+          value={
+            gps.status === 'active'
+              ? `Sharing · ${gps.activeOrderNumbers.length} active`
+              : gps.status === 'no_active_delivery'
+                ? 'Paused (no active delivery)'
+                : gps.status.replace(/_/g, ' ')
+          }
+        />
+        <Text style={[styles.meta, { color: colors.textSecondary }]}>{gps.message}</Text>
       </Card>
 
       <Text style={[styles.section, { color: colors.textSecondary }]}>{t('profile.account')}</Text>

@@ -1,59 +1,77 @@
 # Hera Rider App — Firebase Cloud Messaging setup
 
-## Current state
+## Current state (client)
 
-- Backend stores rider inbox rows in `RiderNotification` and can send FCM via `firebase-admin` when credentials are present.
-- Backend endpoints:
-  - `POST /rider/push-token` `{ token, platform? }`
-  - `DELETE /rider/push-token` `{ token? }` or `{ all: true }`
-- Rider App uses **Notifee** for Android notification channels, sound, and heads-up banners.
-- **Background / terminated delivery requires a company Firebase Android app** (`com.hera.rider`) and `@react-native-firebase/messaging`.
-- `@react-native-firebase/messaging` is **not** installed in `package.json` yet — only Notifee is.
-- `android/app/google-services.json` is not present (only `.example`).
+- Android package / `applicationId`: `com.hera.rider`
+- `android/app/google-services.json` must exist locally (gitignored). Package inside the file must be `com.hera.rider`.
+- Installed:
+  - `@react-native-firebase/app`
+  - `@react-native-firebase/messaging`
+- Notifee channel: `hera_rider_orders_v2` (high importance, system default sound)
+- Gradle applies `com.google.gms.google-services` when `google-services.json` is present
+- Client wiring:
+  - Token register: `POST /rider/push-token`
+  - Token clear on logout: `DELETE /rider/push-token`
+  - Token refresh listener
+  - Foreground: FCM `onMessage` → Notifee banner
+  - Background/terminated: FCM system tray (notification payload) + `setBackgroundMessageHandler` for data-only
+  - Tap → order detail when `orderNumber` is present (API re-checks ownership)
+- Inbox polling remains as a fallback while the app is open
 
-Without Firebase console access, the app still:
+## Backend FCM (server)
 
-1. Writes/reads real inbox records from the backend.
-2. Requests Android 13+ notification permission.
-3. Shows system notifications (with **system default sound**) for **new unread inbox rows while the app is foregrounded / polled**.
+Backend already has `firebase-admin` and `src/services/fcm.ts`.
 
-## Why notifications were silent
+Inbox write always happens. Remote FCM is best-effort and **skipped** until credentials are set.
 
-The previous channel (`hera_rider_orders`) requested custom sound `rider_notify`, but **`android/app/src/main/res/raw/rider_notify.*` was never shipped**. Android then posted the banner without audible sound.
-
-**Fix in code:** channel id is now `hera_rider_orders_v2` with `sound: 'default'`. Backend FCM payload uses the same channel id and default sound. Users must reinstall or keep the app long enough for the new channel to be created (Android will not rewrite sound on the old channel id).
-
-## Company Firebase console steps (required for full push)
-
-1. Create/select a Firebase project for Hera Pharmacy.
-2. Add an Android app with package name `com.hera.rider`.
-3. Download `google-services.json` into `Rider-App/android/app/google-services.json` (never commit secrets beyond the client config your org allows).
-4. In Firebase → Project settings → Service accounts, generate a private key JSON for the backend.
-5. On the API server, set **one** of:
-   - `FIREBASE_SERVICE_ACCOUNT_JSON=<entire JSON string>`
-   - or `GOOGLE_APPLICATION_CREDENTIALS=/secure/path/to/serviceAccount.json`
-6. Ensure `RiderDeviceToken` exists in the database (already in schema when previously pushed).
-7. Install native FCM client packages in Rider-App:
+Set **one** of these on the API host (never commit the private key):
 
 ```bash
-npm install @react-native-firebase/app @react-native-firebase/messaging
+# Option A — inline JSON string
+FIREBASE_SERVICE_ACCOUNT_JSON={"type":"service_account",...}
+
+# Option B — path to the downloaded service-account JSON
+GOOGLE_APPLICATION_CREDENTIALS=/secure/path/to/serviceAccount.json
 ```
 
-8. In `android/build.gradle` classpath, add Google services plugin; in `android/app/build.gradle` apply:
+Create the key in Firebase Console → Project settings → Service accounts → Generate new private key.
 
-```gradle
-apply plugin: "com.google.gms.google-services"
-```
+Endpoints:
 
-9. Rebuild the Android app (APK builds are out of scope for audit runs).
+- `POST /rider/push-token` `{ token, platform? }`
+- `DELETE /rider/push-token` `{ token? }` or `{ all: true }`
+
+Stale / invalid FCM tokens are deleted by `sendRiderPush` when Firebase returns registration-token errors.
 
 ## Channel / sound
 
-- Channel id: `hera_rider_orders_v2` (high importance)
-- Sound: Android **system default** (`default`)
-- Optional later: add `android/app/src/main/res/raw/rider_notify.wav` and point channel + FCM sound back to `rider_notify` with a new channel id (`v3`)
+- Channel id: `hera_rider_orders_v2`
+- Sound: Android system default (`default`)
+- Manifest default channel meta-data matches the same id
 
-## Deduping
+## Deduping / rider isolation
 
-- Backend creates one `RiderNotification` row per event, then best-effort FCM.
-- App presents system notifications keyed by notification `id` to avoid duplicate banners/sounds.
+- Backend creates one `RiderNotification` row per event for that rider, then best-effort FCM to that rider’s device tokens only
+- App presents system notifications keyed by notification `id`
+- Inbox list scopes `orderAccessible`; tap navigation prefers assigned orders
+
+## Physical-device test plan
+
+1. Ensure `google-services.json` is in `android/app/` and rebuild/install a **new** debug APK (native Firebase modules require a native rebuild).
+2. Sign in as an approved rider. Allow notification permission when prompted.
+3. Confirm Profile shows remote FCM active (no “Background push not configured” message).
+4. **Foreground:** keep app open; trigger an assignment / reassignment from Admin. Expect a Notifee banner + sound. Tap opens the order.
+5. **Background:** press Home; trigger another rider event. Expect a system notification. Tap opens the order.
+6. **Terminated:** force-stop the app; trigger another event. Expect a system notification. Tap cold-starts into the order.
+7. Sign out and confirm the device token is cleared (`DELETE /rider/push-token`); that device should stop receiving rider pushes for the previous session.
+
+### Backend prerequisite for steps 4–6
+
+Without `FIREBASE_SERVICE_ACCOUNT_JSON` or `GOOGLE_APPLICATION_CREDENTIALS` on the API server, inbox rows still appear in-app, but **remote FCM will not leave the server**. Configure the service account before claiming background/terminated delivery works end-to-end.
+
+## Company Firebase console checklist
+
+1. Firebase project with Android app `com.hera.rider`
+2. Download `google-services.json` → `Rider-App/android/app/google-services.json`
+3. Service account private key for the backend (env only; never commit)
+4. Rebuild Rider App after adding Firebase native packages / config

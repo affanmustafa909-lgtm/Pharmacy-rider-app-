@@ -104,6 +104,12 @@ export function EarningsScreen() {
       <Text style={{ color: colors.textMuted, marginTop: 6, lineHeight: 18, fontSize: 12 }}>
         {t('earnings.sub')}
       </Text>
+      <Text style={{ color: colors.textMuted, marginTop: 4, lineHeight: 18, fontSize: 12 }}>
+        {t('earnings.deliveryFeesNote')}
+      </Text>
+      <Text style={{ color: colors.textMuted, marginTop: 4, lineHeight: 18, fontSize: 12 }}>
+        {data?.codNote || t('earnings.codNote')}
+      </Text>
 
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginVertical: 12 }}>
         <View style={styles.chips}>

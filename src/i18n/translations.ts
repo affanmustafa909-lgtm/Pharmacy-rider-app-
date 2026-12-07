@@ -93,6 +93,13 @@ export type TranslationKey =
   | 'tracking.waitingGps'
   | 'tracking.destination'
   | 'tracking.offline'
+  | 'gps.active'
+  | 'gps.permission'
+  | 'gps.disabled'
+  | 'gps.network'
+  | 'gps.paused'
+  | 'earnings.codNote'
+  | 'earnings.deliveryFeesNote'
   | 'edit.title'
   | 'edit.changePhoto'
   | 'edit.allowed'
@@ -248,7 +255,7 @@ const en: Record<TranslationKey, string> = {
   'home.support': 'Support',
   'home.goOfflineTitle': 'Go offline?',
   'home.goOfflineBody':
-    'GPS updates will pause and new assignments may not be offered while you are offline.',
+    'New assignments may not be offered while you are offline. Live GPS still follows active deliveries only.',
   'home.goOfflineConfirm': 'Go offline',
   'home.stayOnline': 'Stay online',
   'home.pendingToday': 'Pending today',
@@ -333,6 +340,14 @@ const en: Record<TranslationKey, string> = {
   'tracking.destination': 'Customer destination',
   'tracking.offline':
     'You are offline. Turn Online on in Profile to publish live GPS for this order.',
+  'gps.active': 'Live GPS sharing',
+  'gps.permission': 'Location permission needed',
+  'gps.disabled': 'Device GPS is off',
+  'gps.network': 'Network issue — GPS will retry',
+  'gps.paused': 'Live GPS paused (no active delivery)',
+  'earnings.codNote': 'COD is pharmacy cash for handover — never counted as rider pay.',
+  'earnings.deliveryFeesNote':
+    'Associated delivery fees are customer charges on your trips, not confirmed rider salary.',
   'edit.title': 'Edit profile',
   'edit.changePhoto': 'Change photo',
   'edit.allowed': 'Allowed details',
@@ -581,6 +596,14 @@ const ur: Record<TranslationKey, string> = {
   'tracking.destination': 'کسٹمر منزل',
   'tracking.offline':
     'آپ آف لائن ہیں۔ اس آرڈر کے لیے لائیو GPS بھیجنے پروفائل میں آن لائن کریں۔',
+  'gps.active': 'لائیو GPS شیئرنگ',
+  'gps.permission': 'لوکیشن اجازت درکار',
+  'gps.disabled': 'ڈیوائس GPS بند ہے',
+  'gps.network': 'نیٹ ورک مسئلہ — GPS دوبارہ کوشش کرے گا',
+  'gps.paused': 'لائیو GPS موقوف (کوئی فعال ڈیلیوری نہیں)',
+  'earnings.codNote': 'COD فارمیسی کیش ہے — رائیڈر کی کمائی نہیں۔',
+  'earnings.deliveryFeesNote':
+    'وابستہ ڈیلیوری فیس کسٹمر چارجز ہیں، تصدیق شدہ رائیڈر تنخواہ نہیں۔',
   'edit.title': 'پروفائل ترمیم',
   'edit.changePhoto': 'تصویر بدلیں',
   'edit.allowed': 'اجازت شدہ تفصیلات',
