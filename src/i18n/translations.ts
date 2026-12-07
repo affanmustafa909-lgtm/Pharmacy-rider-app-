@@ -156,6 +156,8 @@ export type TranslationKey =
   | 'order.otpRequired'
   | 'order.otpOptional'
   | 'order.sendOtp'
+  | 'order.resendOtp'
+  | 'order.arrived'
   | 'order.enterOtp'
   | 'order.verifyOtp'
   | 'order.proofTitle'
@@ -403,11 +405,13 @@ const en: Record<TranslationKey, string> = {
   'order.otpTitle': 'Customer delivery OTP',
   'order.otpVerified': 'OTP verified for this order.',
   'order.otpRequired':
-    'OTP verification is required before delivery. Request a code for the customer, then enter the code they tell you. This app never shows the OTP.',
+    'OTP verification is required before delivery. Mark Arrived to email a code to the customer, then enter the 6-digit code they tell you. This app never shows the OTP.',
   'order.otpOptional':
-    'Optional unless the server requires OTP. Request a code for the customer, then enter the code they tell you. This app never shows the OTP.',
-  'order.sendOtp': 'Send OTP to customer',
-  'order.enterOtp': 'Enter OTP from customer',
+    'Optional unless the server requires OTP. Mark Arrived to email a code, then enter the code the customer tells you.',
+  'order.sendOtp': 'Send OTP email',
+  'order.resendOtp': 'Resend OTP email',
+  'order.arrived': 'Arrived — send OTP email',
+  'order.enterOtp': 'Enter 6-digit OTP from customer',
   'order.verifyOtp': 'Verify OTP',
   'order.proofTitle': 'Proof of delivery',
   'order.proofRequired': 'A delivery photo is required before completion.',
@@ -659,11 +663,13 @@ const ur: Record<TranslationKey, string> = {
   'order.otpTitle': 'کسٹمر ڈیلیوری OTP',
   'order.otpVerified': 'اس آرڈر کے لیے OTP تصدیق شدہ۔',
   'order.otpRequired':
-    'ڈیلیوری سے پہلے OTP ضروری ہے۔ کسٹمر کے لیے کوڈ بھیجیں، پھر وہ جو کوڈ بتائیں وہ درج کریں۔ یہ ایپ OTP نہیں دکھاتی۔',
+    'ڈیلیوری سے پہلے OTP ضروری ہے۔ Arrived دبا کر کسٹمر کو ای میل کوڈ بھیجیں، پھر 6 ہندسوں کا کوڈ درج کریں۔ یہ ایپ OTP نہیں دکھاتی۔',
   'order.otpOptional':
-    'جب تک سرور نہ مانگے اختیاری۔ کسٹمر کے لیے کوڈ بھیجیں، پھر بتایا گیا کوڈ درج کریں۔',
-  'order.sendOtp': 'کسٹمر کو OTP بھیجیں',
-  'order.enterOtp': 'کسٹمر کا OTP درج کریں',
+    'جب تک سرور نہ مانگے اختیاری۔ Arrived سے ای میل کوڈ بھیجیں، پھر کسٹمر کا کوڈ درج کریں۔',
+  'order.sendOtp': 'OTP ای میل بھیجیں',
+  'order.resendOtp': 'OTP ای میل دوبارہ بھیجیں',
+  'order.arrived': 'پہنچ گیا — OTP ای میل بھیجیں',
+  'order.enterOtp': 'کسٹمر کا 6 ہندسی OTP درج کریں',
   'order.verifyOtp': 'OTP تصدیق',
   'order.proofTitle': 'ڈیلیوری ثبوت',
   'order.proofRequired': 'مکمل کرنے سے پہلے ڈیلیوری فوٹو ضروری ہے۔',

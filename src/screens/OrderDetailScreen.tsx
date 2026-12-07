@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -29,8 +29,10 @@ import {
   pickupRiderOrder,
   postOrderMessage,
   rejectRiderOrder,
+  markRiderArrived,
   reportDeliveryException,
   requestDeliveryOtp,
+  resendDeliveryOtp,
   uploadDeliveryProof,
   verifyDeliveryOtp,
   type ApiError,
@@ -83,6 +85,19 @@ function otpErrorMessage(err: unknown): string {
   if (apiError?.code === 'OTP_ALREADY_VERIFIED') {
     return apiError.message || 'Delivery OTP was already verified';
   }
+  if (apiError?.code === 'OTP_EMAIL_REQUIRED' || apiError?.code === 'SMTP_NOT_CONFIGURED') {
+    return apiError.message || 'Delivery OTP email is not ready. Resend the code first.';
+  }
+  if (
+    apiError?.code === 'SMTP_SEND_FAILED' ||
+    apiError?.code === 'SMTP_AUTH_FAILED' ||
+    apiError?.code === 'SMTP_CONNECTION_FAILED'
+  ) {
+    return apiError.message || 'Could not email the delivery OTP. Try again.';
+  }
+  if (apiError?.code === 'INVALID_EMAIL') {
+    return apiError.message || 'Customer email is missing or invalid';
+  }
   return err instanceof Error ? err.message : 'OTP action failed';
 }
 
@@ -118,6 +133,7 @@ export function OrderDetailScreen({ route, navigation }: Props) {
   const [exceptionNote, setExceptionNote] = useState('');
   const [otpCode, setOtpCode] = useState('');
   const [otpHint, setOtpHint] = useState('');
+  const [otpCooldownSec, setOtpCooldownSec] = useState(0);
   const [proofBusy, setProofBusy] = useState(false);
   const [proofMessage, setProofMessage] = useState('');
   const [previewUri, setPreviewUri] = useState<string | null>(null);
@@ -148,6 +164,23 @@ export function OrderDetailScreen({ route, navigation }: Props) {
       void refresh();
     }, [refresh]),
   );
+
+  useEffect(() => {
+    const fromOrder = order?.deliveryVerification?.otpResendAvailableInSec ?? 0;
+    if (fromOrder > 0) setOtpCooldownSec(fromOrder);
+  }, [order?.deliveryVerification?.otpResendAvailableInSec, order?.id]);
+
+  useEffect(() => {
+    if (otpCooldownSec <= 0) return undefined;
+    const timer = setInterval(() => {
+      setOtpCooldownSec((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [otpCooldownSec]);
+
+  const pushGps = async () => {
+    await pingRiderGpsNow(true).catch(() => undefined);
+  };
 
   const runAction = async (action: 'confirm' | 'pickup' | 'deliver') => {
     if (acting) return;
@@ -246,23 +279,59 @@ export function OrderDetailScreen({ route, navigation }: Props) {
     }
   };
 
-  const runRequestOtp = async () => {
+  const applyOtpSendResult = async (result: {
+    channel: string;
+    expiresAt?: string;
+    reused?: boolean;
+    customerEmailMasked?: string;
+    resendAvailableInSec?: number;
+    order?: RiderOrder;
+  }) => {
+    const expires = result.expiresAt
+      ? new Date(result.expiresAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+      : '';
+    setOtpHint(
+      result.reused
+        ? `OTP already emailed${result.customerEmailMasked ? ` to ${result.customerEmailMasked}` : ''}${
+            expires ? ` · expires ${expires}` : ''
+          }. Ask the customer for the code.`
+        : `Code emailed${result.customerEmailMasked ? ` to ${result.customerEmailMasked}` : ''} via ${
+            result.channel
+          }${expires ? ` · expires ${expires}` : ''}. Ask the customer for the code — it is never shown here.`,
+    );
+    setOtpCooldownSec(result.resendAvailableInSec ?? 60);
+    if (result.order) {
+      setOrder(withNextAction(result.order));
+    } else {
+      setOrder(withNextAction(await loadRiderOrder(number)));
+    }
+  };
+
+  const runArrivedOtp = async () => {
     setActing(true);
     setError('');
     setOtpHint('');
     try {
-      const result = await requestDeliveryOtp(number);
+      await pushGps();
+      const result = await markRiderArrived(number);
+      await applyOtpSendResult(result);
+    } catch (err) {
+      setError(otpErrorMessage(err));
+    } finally {
+      setActing(false);
+    }
+  };
+
+  const runRequestOtp = async (resend = false) => {
+    setActing(true);
+    setError('');
+    setOtpHint('');
+    try {
+      const result = resend
+        ? await resendDeliveryOtp(number)
+        : await requestDeliveryOtp(number, { resend: false });
       // Never display or store an OTP value from this response — none is returned.
-      const expires = result.expiresAt
-        ? new Date(result.expiresAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
-        : '';
-      setOtpHint(
-        `Code sent to the customer via ${result.channel}${
-          expires ? ` · expires ${expires}` : ''
-        }. Ask the customer for the code — it is never shown in this app.`,
-      );
-      const detail = withNextAction(await loadRiderOrder(number));
-      setOrder(detail);
+      await applyOtpSendResult(result);
     } catch (err) {
       setError(otpErrorMessage(err));
     } finally {
@@ -271,8 +340,8 @@ export function OrderDetailScreen({ route, navigation }: Props) {
   };
 
   const runVerifyOtp = async () => {
-    if (otpCode.trim().length < 4) {
-      setError('Enter the customer delivery OTP');
+    if (!/^\d{6}$/.test(otpCode.trim())) {
+      setError('Enter the 6-digit delivery OTP from the customer');
       return;
     }
     setActing(true);
@@ -599,13 +668,36 @@ export function OrderDetailScreen({ route, navigation }: Props) {
                   ? t('order.otpRequired')
                   : t('order.otpOptional')}
             </Text>
+            {order.deliveryVerification?.emailStatus ? (
+              <Text style={[styles.meta, { marginBottom: 8 }]}>
+                Email status: {order.deliveryVerification.emailStatus}
+                {order.deliveryVerification.emailError
+                  ? ` — ${order.deliveryVerification.emailError}`
+                  : ''}
+              </Text>
+            ) : null}
             {otpHint ? <Text style={[styles.meta, { marginBottom: 8 }]}>{otpHint}</Text> : null}
             {!order.deliveryVerification?.otpVerified ? (
               <>
                 <PrimaryButton
-                  label={acting ? t('order.working') : t('order.sendOtp')}
+                  label={acting ? t('order.working') : t('order.arrived')}
                   disabled={acting || proofBusy}
-                  onPress={() => void runRequestOtp()}
+                  onPress={() => void runArrivedOtp()}
+                />
+                <PrimaryButton
+                  label={
+                    acting
+                      ? t('order.working')
+                      : otpCooldownSec > 0
+                        ? `${t('order.resendOtp')} (${otpCooldownSec}s)`
+                        : order.deliveryVerification?.emailStatus === 'sent'
+                          ? t('order.resendOtp')
+                          : t('order.sendOtp')
+                  }
+                  disabled={acting || proofBusy || otpCooldownSec > 0}
+                  onPress={() =>
+                    void runRequestOtp(order.deliveryVerification?.emailStatus === 'sent')
+                  }
                 />
                 <TextInput
                   style={styles.input}
@@ -613,12 +705,12 @@ export function OrderDetailScreen({ route, navigation }: Props) {
                   placeholderTextColor={colors.textMuted}
                   keyboardType="number-pad"
                   value={otpCode}
-                  onChangeText={setOtpCode}
-                  maxLength={12}
+                  onChangeText={(value) => setOtpCode(value.replace(/\D/g, '').slice(0, 6))}
+                  maxLength={6}
                 />
                 <PrimaryButton
                   label={acting ? t('order.working') : t('order.verifyOtp')}
-                  disabled={acting || proofBusy}
+                  disabled={acting || proofBusy || otpCode.trim().length !== 6}
                   onPress={() => void runVerifyOtp()}
                 />
               </>

@@ -84,6 +84,15 @@ export type RiderOrder = {
     otpVerified: boolean;
     otpVerifiedAt: string | null;
     otpPending: boolean;
+    otpExpiresAt?: string | null;
+    otpSentAt?: string | null;
+    otpAttempts?: number;
+    otpMaxAttempts?: number;
+    otpResendAvailableInSec?: number;
+    arrivedAt?: string | null;
+    emailStatus?: string | null;
+    emailSentAt?: string | null;
+    emailError?: string | null;
     proofRequired: boolean;
     proofCount: number;
     deliveredAt: string | null;

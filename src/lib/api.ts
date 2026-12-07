@@ -469,16 +469,52 @@ export async function reportDeliveryException(
   return normalizeOrder(raw);
 }
 
-export async function requestDeliveryOtp(number: string) {
+export async function markRiderArrived(number: string) {
+  const payload = (await request(`/rider/orders/${encodeURIComponent(number)}/arrive`, {
+    method: 'POST',
+    body: JSON.stringify({}),
+  })) as {
+    sent: boolean;
+    reused?: boolean;
+    channel: string;
+    expiresAt: string;
+    emailStatus?: string;
+    emailConfigured?: boolean;
+    resendAvailableInSec?: number;
+    customerEmailMasked?: string;
+    order: Record<string, unknown>;
+  };
+  return { ...payload, order: normalizeOrder(payload.order) };
+}
+
+export async function requestDeliveryOtp(number: string, options?: { resend?: boolean }) {
   return request(`/rider/orders/${encodeURIComponent(number)}/otp/request`, {
+    method: 'POST',
+    body: JSON.stringify({ resend: Boolean(options?.resend) }),
+  }) as Promise<{
+    sent: boolean;
+    reused?: boolean;
+    channel: string;
+    expiresAt: string;
+    emailStatus?: string;
+    emailConfigured: boolean;
+    resendAvailableInSec?: number;
+    customerEmailMasked?: string;
+  }>;
+}
+
+export async function resendDeliveryOtp(number: string) {
+  return request(`/rider/orders/${encodeURIComponent(number)}/otp/resend`, {
     method: 'POST',
     body: JSON.stringify({}),
   }) as Promise<{
     sent: boolean;
     channel: string;
     expiresAt: string;
-    smsConfigured: boolean;
+    emailStatus?: string;
     emailConfigured: boolean;
+    resendAvailableInSec?: number;
+    customerEmailMasked?: string;
   }>;
 }
 

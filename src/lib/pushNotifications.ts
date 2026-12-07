@@ -5,6 +5,7 @@ import notifee, {
   AuthorizationStatus,
   EventType,
 } from '@notifee/react-native';
+import { getApps } from '@react-native-firebase/app';
 import {
   deleteToken,
   getInitialNotification,
@@ -82,7 +83,20 @@ let unsubscribeOpenedApp: (() => void) | null = null;
 let lastRegisteredToken = '';
 let backgroundHandlersRegistered = false;
 
+function isFirebaseReady() {
+  try {
+    return getApps().length > 0;
+  } catch {
+    return false;
+  }
+}
+
 function messagingInstance() {
+  if (!isFirebaseReady()) {
+    throw new Error(
+      'Firebase not configured (add android/app/google-services.json for FCM)',
+    );
+  }
   return getMessaging();
 }
 
@@ -325,8 +339,13 @@ export function registerNotifeeBackgroundHandler() {
  */
 export function registerFcmBackgroundHandler() {
   if (backgroundHandlersRegistered) return;
-  backgroundHandlersRegistered = true;
+  if (!isFirebaseReady()) {
+    fcmUnavailableReason =
+      'Firebase not configured (add android/app/google-services.json for FCM)';
+    return;
+  }
 
+  backgroundHandlersRegistered = true;
   setBackgroundMessageHandler(messagingInstance(), async (remoteMessage: RemoteMessage) => {
     await ensureRiderNotificationChannel();
     if (!remoteMessage.notification) {

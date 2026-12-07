@@ -1,5 +1,4 @@
 import 'react-native-gesture-handler';
-import '@react-native-firebase/app';
 import { AppRegistry } from 'react-native';
 
 import App from './App';
@@ -10,7 +9,16 @@ import {
 } from './src/lib/pushNotifications';
 
 // Register before the React tree mounts (required for background/terminated FCM + Notifee taps).
-registerFcmBackgroundHandler();
-registerNotifeeBackgroundHandler();
+// Firebase is optional without google-services.json — never block AppRegistry on push setup.
+try {
+  registerFcmBackgroundHandler();
+} catch (error) {
+  console.warn('[push] FCM background handler skipped:', error);
+}
+try {
+  registerNotifeeBackgroundHandler();
+} catch (error) {
+  console.warn('[push] Notifee background handler skipped:', error);
+}
 
 AppRegistry.registerComponent(appName, () => App);
