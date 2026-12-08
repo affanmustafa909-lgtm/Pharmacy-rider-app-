@@ -1,12 +1,17 @@
 import { Linking, Platform } from 'react-native';
 
+import {
+  googleMapsDirectionsUrl,
+  pakistanBiasedQuery,
+} from './pakistanMaps';
+
 export { estimateEtaMinutes, formatEtaLabel } from './eta';
 
 function encodeQuery(value: string) {
   return encodeURIComponent(value.trim());
 }
 
-/** Open Google Maps directions to an address (or lat/lng when provided). */
+/** Open Google Maps directions (Pakistan-biased). */
 export async function openGoogleMapsNavigation(input: {
   address?: string | null;
   lat?: number | null;
@@ -19,15 +24,15 @@ export async function openGoogleMapsNavigation(input: {
     Number.isFinite(input.lng);
   const destination = hasCoords
     ? `${input.lat},${input.lng}`
-    : input.address?.trim() || '';
+    : pakistanBiasedQuery(input.address);
   if (!destination) throw new Error('No delivery address available');
 
+  const webUrl = googleMapsDirectionsUrl(input);
   const appUrl = Platform.select({
     ios: `comgooglemaps://?daddr=${encodeQuery(destination)}&directionsmode=driving`,
     android: `google.navigation:q=${encodeQuery(destination)}`,
-    default: `https://www.google.com/maps/dir/?api=1&destination=${encodeQuery(destination)}&travelmode=driving`,
+    default: webUrl,
   })!;
-  const webUrl = `https://www.google.com/maps/dir/?api=1&destination=${encodeQuery(destination)}&travelmode=driving`;
 
   try {
     const can = await Linking.canOpenURL(appUrl);
@@ -37,7 +42,7 @@ export async function openGoogleMapsNavigation(input: {
   }
 }
 
-/** Open Waze navigation when installed; otherwise falls back to Google Maps web. */
+/** Open Waze when installed; otherwise Google Maps (Pakistan). */
 export async function openWazeNavigation(input: {
   address?: string | null;
   lat?: number | null;
@@ -53,7 +58,7 @@ export async function openWazeNavigation(input: {
   if (hasCoords) {
     wazeUrl = `waze://?ll=${input.lat},${input.lng}&navigate=yes`;
   } else if (input.address?.trim()) {
-    wazeUrl = `waze://?q=${encodeQuery(input.address)}&navigate=yes`;
+    wazeUrl = `waze://?q=${encodeQuery(pakistanBiasedQuery(input.address))}&navigate=yes`;
   } else {
     throw new Error('No delivery address available');
   }

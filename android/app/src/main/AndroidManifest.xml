@@ -45,7 +45,7 @@
       <!-- Must match Notifee channel + backend FCM android.notification.channelId -->
       <meta-data
         android:name="com.google.firebase.messaging.default_notification_channel_id"
-        android:value="hera_rider_orders_v2"
+        android:value="hera_rider_orders_v3"
         tools:replace="android:value" />
       <meta-data
         android:name="com.google.firebase.messaging.default_notification_icon"

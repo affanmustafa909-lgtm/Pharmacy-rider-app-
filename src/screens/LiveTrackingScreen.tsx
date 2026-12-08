@@ -14,6 +14,7 @@ import {
   subscribeGps,
   type GpsSnapshot,
 } from '../lib/riderGps';
+import { leafletGooglePakistanTilesJs, PAKISTAN_MAP_CENTER } from '../lib/pakistanMaps';
 import { statusBadge } from '../lib/orderStatus';
 import type { RiderOrder } from '../types';
 import type { AppColors } from '../theme';
@@ -31,7 +32,7 @@ function mapHtml(lat: number, lng: number, label: string) {
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
 const map=L.map('map').setView([${lat},${lng}],15);
-L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19}).addTo(map);
+${leafletGooglePakistanTilesJs()}
 L.circleMarker([${lat},${lng}],{radius:10,color:'#0F8A6A',fillColor:'#17A589',fillOpacity:1}).addTo(map)
   .bindPopup(${JSON.stringify(label)});
 </script></body></html>`;
@@ -83,7 +84,7 @@ export function LiveTrackingScreen({ route, navigation }: Props) {
   const coords =
     gps.latitude != null && gps.longitude != null
       ? { latitude: gps.latitude, longitude: gps.longitude }
-      : null;
+      : { ...PAKISTAN_MAP_CENTER };
 
   const badge = order ? statusBadge(order.status, colors, t) : null;
   const activeIndex =

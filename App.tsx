@@ -10,6 +10,7 @@ import { AuthProvider, useAuth } from './src/context/AuthContext';
 import { I18nProvider, useI18n } from './src/context/I18nContext';
 import { OnlineProvider } from './src/context/OnlineContext';
 import { ThemeProvider, useTheme } from './src/context/ThemeContext';
+import { useCurrencyConfig } from './src/lib/currency';
 import { syncInboxToSystemNotifications } from './src/lib/pushNotifications';
 import { startRiderGpsLoop, stopRiderGpsLoop } from './src/lib/riderGps';
 import { navigationRef } from './src/navigation/navigationRef';
@@ -200,6 +201,8 @@ function Root() {
 
 function ThemedNavigation() {
   const { colors, isDark } = useTheme();
+  // Subscribe at the root so every screen re-renders when admin changes currency.
+  const currency = useCurrencyConfig();
   const navTheme = {
     ...(isDark ? DarkTheme : DefaultTheme),
     colors: {
@@ -213,7 +216,7 @@ function ThemedNavigation() {
     },
   };
   return (
-    <NavigationContainer ref={navigationRef} theme={navTheme}>
+    <NavigationContainer ref={navigationRef} theme={navTheme} key={currency.code}>
       <Root />
     </NavigationContainer>
   );

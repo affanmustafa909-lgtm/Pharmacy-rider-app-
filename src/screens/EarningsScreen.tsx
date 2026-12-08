@@ -14,7 +14,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Card } from '../components/ui';
 import { useI18n } from '../context/I18nContext';
 import { useTheme } from '../context/ThemeContext';
-import { loadRiderEarnings } from '../lib/api';
+import { loadRiderEarnings, loadSystemCurrency } from '../lib/api';
+import { setAppCurrency, useCurrencyConfig } from '../lib/currency';
 import { formatMoney } from '../lib/orderStatus';
 import type { RiderEarnings } from '../types';
 import { radii, shadows, spacing, typography } from '../theme';
@@ -23,6 +24,7 @@ export function EarningsScreen() {
   const insets = useSafeAreaInsets();
   const { t } = useI18n();
   const { colors } = useTheme();
+  const currency = useCurrencyConfig();
   const [range, setRange] = useState('month');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
@@ -46,11 +48,21 @@ export function EarningsScreen() {
     setRefreshing(true);
     setError('');
     try {
-      const next = await loadRiderEarnings({
-        range,
-        from: range === 'custom' ? from : undefined,
-        to: range === 'custom' ? to : undefined,
-      });
+      const [next, systemCurrency] = await Promise.all([
+        loadRiderEarnings({
+          range,
+          from: range === 'custom' ? from : undefined,
+          to: range === 'custom' ? to : undefined,
+        }),
+        loadSystemCurrency().catch(() => null),
+      ]);
+      setAppCurrency(
+        systemCurrency ??
+          next.currencyConfig ??
+          next.currencyCode ??
+          next.currency ??
+          'PKR',
+      );
       setData(next);
     } catch (err) {
       setError(err instanceof Error ? err.message : t('common.error'));
@@ -87,7 +99,7 @@ export function EarningsScreen() {
       },
       { label: t('earnings.cod'), value: formatMoney(data?.codCollectedOnTrips ?? 0) },
     ],
-    [data, t],
+    [data, t, currency.code],
   );
 
   return (

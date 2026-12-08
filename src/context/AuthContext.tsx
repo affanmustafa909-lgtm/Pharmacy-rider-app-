@@ -6,6 +6,7 @@ import React, {
   useMemo,
   useState,
 } from 'react';
+import { AppState } from 'react-native';
 
 import {
   clearRiderSession,
@@ -13,10 +14,12 @@ import {
   isAuthDenial,
   isTransportFailure,
   loadRiderMe,
+  loadSystemCurrency,
   loginRider,
   restoreRiderSession,
   setRiderAvailability,
 } from '../lib/api';
+import { setAppCurrency } from '../lib/currency';
 import {
   bootstrapRiderPush,
   unregisterPushTokenOnLogout,
@@ -64,6 +67,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             storeId: profile.storeId,
           },
     );
+  }, []);
+
+  useEffect(() => {
+    const refresh = () =>
+      loadSystemCurrency()
+        .then((currency) => setAppCurrency(currency))
+        .catch(() => undefined);
+    void refresh();
+    const interval = setInterval(() => {
+      void refresh();
+    }, 15_000);
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void refresh();
+    });
+    return () => {
+      clearInterval(interval);
+      sub.remove();
+    };
   }, []);
 
   useEffect(() => {

@@ -44,6 +44,7 @@ import {
   openGoogleMapsNavigation,
   openWazeNavigation,
 } from '../lib/navigationLinks';
+import { useCurrencyConfig } from '../lib/currency';
 import {
   formatMoney,
   formatPlacedAt,
@@ -118,6 +119,7 @@ export function OrderDetailScreen({ route, navigation }: Props) {
   const insets = useSafeAreaInsets();
   const { t } = useI18n();
   const { colors } = useTheme();
+  useCurrencyConfig();
   const styles = useMemo(() => createStyles(colors), [colors]);
   const [order, setOrder] = useState<RiderOrder | null>(null);
   const [messages, setMessages] = useState<OrderMessage[]>([]);
@@ -658,6 +660,49 @@ export function OrderDetailScreen({ route, navigation }: Props) {
           </>
         ) : null}
 
+        {order.status === 'preparing' ||
+        order.status === 'out_for_delivery' ||
+        order.status === 'delivered' ? (
+          <Card style={styles.block}>
+            <Text style={styles.blockTitle}>Delivery progress</Text>
+            <Text style={[styles.meta, styles.progressRow]}>
+              {order.status === 'preparing' ||
+              order.status === 'out_for_delivery' ||
+              order.status === 'delivered'
+                ? '✓ Accept Order'
+                : '○ Accept Order'}
+            </Text>
+            <Text style={[styles.meta, styles.progressRow]}>
+              {order.status === 'out_for_delivery' || order.status === 'delivered'
+                ? '✓ Pickup Order'
+                : '○ Pickup Order'}
+            </Text>
+            <Text style={[styles.meta, styles.progressRow]}>
+              {verification?.otpVerified
+                ? '✓ Delivery OTP verified'
+                : verification?.otpRequired
+                  ? '○ Verify Delivery OTP'
+                  : '○ Delivery OTP (optional)'}
+            </Text>
+            <Text style={[styles.meta, styles.progressRow]}>
+              {(verification?.proofCount ?? 0) > 0
+                ? `✓ Proof of delivery (${verification?.proofCount})`
+                : verification?.proofRequired
+                  ? '○ Upload Proof of Delivery'
+                  : '○ Proof of delivery (optional)'}
+            </Text>
+            <Text style={[styles.meta, styles.progressRow]}>
+              {isCod
+                ? order.cod?.collectedAmount != null
+                  ? `✓ COD collected (${formatMoney(order.cod.collectedAmount)})`
+                  : `○ Complete COD (${formatMoney(order.cod?.expectedAmount ?? order.total)})`
+                : order.status === 'delivered'
+                  ? '✓ Delivery complete'
+                  : '○ Complete Delivery'}
+            </Text>
+          </Card>
+        ) : null}
+
         {order.status === 'out_for_delivery' ? (
           <Card style={styles.block}>
             <Text style={styles.blockTitle}>{t('order.otpTitle')}</Text>
@@ -931,6 +976,7 @@ function createStyles(colors: AppColors) {
   customerName: { fontWeight: '800', fontSize: 16, color: colors.text },
   phoneRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 8 },
   meta: { color: colors.textSecondary, fontSize: 13, lineHeight: 18 },
+  progressRow: { marginBottom: 6, fontWeight: '600', color: colors.text },
   proofRow: {
     flexDirection: 'row',
     alignItems: 'center',

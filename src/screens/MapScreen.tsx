@@ -19,6 +19,7 @@ import { isInProgress, statusBadge } from '../lib/orderStatus';
 import type { RiderOrder } from '../types';
 import type { AppColors } from '../theme';
 import { spacing, typography } from '../theme';
+import { leafletGooglePakistanTilesJs, PAKISTAN_MAP_CENTER } from '../lib/pakistanMaps';
 import type { AppStackParamList } from '../navigation/types';
 
 type Nav = NativeStackNavigationProp<AppStackParamList, 'Map'>;
@@ -32,7 +33,7 @@ function mapHtml(lat: number, lng: number, label: string, bg: string) {
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
 const map = L.map('map').setView([${lat}, ${lng}], 14);
-L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19}).addTo(map);
+${leafletGooglePakistanTilesJs()}
 L.marker([${lat}, ${lng}]).addTo(map).bindPopup(${JSON.stringify(label)});
 </script></body></html>`;
 }
@@ -80,7 +81,7 @@ export function MapScreen() {
   const coords =
     gps.latitude != null && gps.longitude != null
       ? { latitude: gps.latitude, longitude: gps.longitude }
-      : null;
+      : { ...PAKISTAN_MAP_CENTER };
 
   const badge = order ? statusBadge(order.status, colors, t) : null;
   const steps = [
@@ -113,26 +114,23 @@ export function MapScreen() {
       </View>
 
       <View style={styles.mapWrap}>
-        {coords ? (
-          <WebView
-            originWhitelist={['*']}
-            source={{
-              html: mapHtml(
-                coords.latitude,
-                coords.longitude,
-                order?.number || t('map.you'),
-                colors.primarySoft,
-              ),
-            }}
-            style={styles.map}
-          />
-        ) : (
+        <WebView
+          originWhitelist={['*']}
+          source={{
+            html: mapHtml(
+              coords.latitude,
+              coords.longitude,
+              order?.number || t('map.you'),
+              colors.primarySoft,
+            ),
+          }}
+          style={styles.map}
+        />
+        {error ? (
           <View style={styles.mapPlaceholder}>
-            <Text style={styles.placeholderText}>
-              {error || t('map.enableLocation')}
-            </Text>
+            <Text style={styles.placeholderText}>{error}</Text>
           </View>
-        )}
+        ) : null}
 
         {order ? (
           <View style={styles.overlay}>
@@ -203,11 +201,12 @@ function createStyles(colors: AppColors) {
     mapWrap: { flex: 1, marginHorizontal: spacing.lg, borderRadius: 20, overflow: 'hidden' },
     map: { flex: 1 },
     mapPlaceholder: {
-      flex: 1,
-      backgroundColor: colors.primarySoft,
+      ...StyleSheet.absoluteFill,
+      backgroundColor: 'rgba(255,255,255,0.88)',
       alignItems: 'center',
       justifyContent: 'center',
       padding: 24,
+      zIndex: 2,
     },
     placeholderText: { color: colors.textSecondary, textAlign: 'center' },
     overlay: {

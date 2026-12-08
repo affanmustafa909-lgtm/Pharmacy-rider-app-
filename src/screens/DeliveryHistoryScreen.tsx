@@ -15,6 +15,7 @@ import { Card } from '../components/ui';
 import { useI18n } from '../context/I18nContext';
 import { useTheme } from '../context/ThemeContext';
 import { loadRiderHistory } from '../lib/api';
+import { useCurrencyConfig } from '../lib/currency';
 import { formatMoney } from '../lib/orderStatus';
 import type { RiderHistoryItem } from '../types';
 import type { AppStackParamList } from '../navigation/types';
@@ -35,6 +36,7 @@ export function DeliveryHistoryScreen() {
   const navigation = useNavigation<NativeStackNavigationProp<AppStackParamList>>();
   const { t } = useI18n();
   const { colors } = useTheme();
+  useCurrencyConfig();
   const styles = useMemo(() => createStyles(colors), [colors]);
   const [status, setStatus] = useState('all');
   const [items, setItems] = useState<RiderHistoryItem[]>([]);

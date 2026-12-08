@@ -11,5 +11,7 @@ module.exports = {
         extensions: ['.ios.js', '.android.js', '.js', '.ts', '.tsx', '.json'],
       },
     ],
+    // Reanimated 4: use worklets plugin last (replaces react-native-reanimated/plugin).
+    'react-native-worklets/plugin',
   ],
 };

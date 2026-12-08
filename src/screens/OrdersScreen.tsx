@@ -20,6 +20,7 @@ import { PrimaryButton, StatusBadge } from '../components/ui';
 import { useI18n } from '../context/I18nContext';
 import { useTheme } from '../context/ThemeContext';
 import { loadRiderOrders } from '../lib/api';
+import { useCurrencyConfig } from '../lib/currency';
 import {
   formatMoney,
   isActiveOrder,
@@ -44,6 +45,7 @@ export function OrdersScreen() {
   const route = useRoute<RouteProp<MainTabParamList, 'Orders'>>();
   const { t } = useI18n();
   const { colors } = useTheme();
+  useCurrencyConfig(); // re-render money labels when admin changes currency
   const [orders, setOrders] = useState<RiderOrder[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -74,7 +76,8 @@ export function OrdersScreen() {
 
   const counts = useMemo(
     () => ({
-      all: orders.filter((o) => isActiveOrder(o) || isCompleted(o)).length,
+      // All = open assigned work only. Delivered orders belong under Completed.
+      all: orders.filter(isActiveOrder).length,
       progress: orders.filter(isInProgress).length,
       completed: orders.filter(isCompleted).length,
     }),
@@ -84,7 +87,7 @@ export function OrdersScreen() {
   const visible = useMemo(() => {
     if (filter === 'progress') return orders.filter(isInProgress);
     if (filter === 'completed') return orders.filter(isCompleted);
-    return orders.filter((o) => isActiveOrder(o) || isCompleted(o));
+    return orders.filter(isActiveOrder);
   }, [orders, filter]);
 
   return (

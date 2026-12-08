@@ -2,6 +2,7 @@ import type { TranslationKey } from '../i18n/translations'
 import type { AppColors } from '../theme'
 import { lightColors } from '../theme'
 import type { RiderOrder } from '../types'
+import { formatAppMoney } from './currency'
 
 export type NextAction = 'confirm' | 'pickup' | 'deliver' | null
 
@@ -81,9 +82,9 @@ export function primaryActionLabel(
   action: NextAction,
   t?: (key: TranslationKey) => string,
 ): string {
-  if (action === 'confirm') return t ? t('action.confirm') : 'Start Delivery'
-  if (action === 'pickup') return t ? t('action.pickup') : 'Mark Picked Up'
-  if (action === 'deliver') return t ? t('action.deliver') : 'Mark Delivered'
+  if (action === 'confirm') return t ? t('action.confirm') : 'Accept Order'
+  if (action === 'pickup') return t ? t('action.pickup') : 'Pickup Order'
+  if (action === 'deliver') return t ? t('action.deliver') : 'Complete Delivery'
   return ''
 }
 
@@ -100,10 +101,7 @@ export function isCompleted(order: RiderOrder) {
 }
 
 export function formatMoney(value: number) {
-  return `Rs. ${Number(value || 0).toLocaleString('en-PK', {
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 2,
-  })}`
+  return formatAppMoney(value);
 }
 
 export function formatPlacedAt(iso?: string) {

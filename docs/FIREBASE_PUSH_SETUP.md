@@ -7,7 +7,7 @@
 - Installed:
   - `@react-native-firebase/app`
   - `@react-native-firebase/messaging`
-- Notifee channel: `hera_rider_orders_v2` (high importance, system default sound)
+- Notifee channel: `hera_rider_orders_v3` (high importance, custom `rider_notify` sound)
 - Gradle applies `com.google.gms.google-services` when `google-services.json` is present
 - Client wiring:
   - Token register: `POST /rider/push-token`
@@ -45,8 +45,8 @@ Stale / invalid FCM tokens are deleted by `sendRiderPush` when Firebase returns 
 
 ## Channel / sound
 
-- Channel id: `hera_rider_orders_v2`
-- Sound: Android system default (`default`)
+- Channel id: `hera_rider_orders_v3`
+- Sound: custom raw resource `rider_notify` (`android/app/src/main/res/raw/rider_notify.wav`)
 - Manifest default channel meta-data matches the same id
 
 ## Deduping / rider isolation

@@ -16,6 +16,7 @@ import { Card, PrimaryButton } from '../components/ui';
 import { useI18n } from '../context/I18nContext';
 import { useTheme } from '../context/ThemeContext';
 import { loadCodSubmissions, loadCodWallet, submitCodCash } from '../lib/api';
+import { useCurrencyConfig } from '../lib/currency';
 import { formatMoney } from '../lib/orderStatus';
 import type { AppColors } from '../theme';
 import { radii, spacing, typography } from '../theme';
@@ -27,6 +28,7 @@ export function CodCashScreen({ navigation }: Props) {
   const insets = useSafeAreaInsets();
   const { t } = useI18n();
   const { colors } = useTheme();
+  useCurrencyConfig();
   const styles = useMemo(() => createStyles(colors), [colors]);
   const [loading, setLoading] = useState(true);
   const [acting, setActing] = useState(false);

@@ -67,11 +67,11 @@ function remoteDataAsRecord(
 }
 
 /**
- * Channel id bumped to v2: the previous `hera_rider_orders` channel referenced a
- * missing `rider_notify` raw sound, which made banners silent on Android.
+ * Channel id bumped to v3: ships a clean `rider_notify` raw sound.
  * Android does not update sound for an existing channel id — a new id is required.
+ * (v2 used system `default`, which sounds odd on some OEM skins like Infinix/XOS.)
  */
-export const RIDER_ORDER_CHANNEL_ID = 'hera_rider_orders_v2';
+export const RIDER_ORDER_CHANNEL_ID = 'hera_rider_orders_v3';
 
 const presentedIds = new Set<string>();
 let bootstrapped = false;
@@ -117,8 +117,8 @@ export async function ensureRiderNotificationChannel() {
     description: 'New assignments, reassignments, and delivery updates',
     importance: AndroidImportance.HIGH,
     visibility: AndroidVisibility.PUBLIC,
-    // System default sound — custom `rider_notify` is optional and not shipped yet.
-    sound: 'default',
+    // Custom short beep in android/app/src/main/res/raw/rider_notify.wav
+    sound: 'rider_notify',
     vibration: true,
     lights: true,
   });
@@ -178,7 +178,7 @@ export async function displayRiderNotification(input: {
       pressAction: { id: 'default' },
       importance: AndroidImportance.HIGH,
       visibility: AndroidVisibility.PUBLIC,
-      sound: 'default',
+      sound: 'rider_notify',
       smallIcon: 'ic_launcher',
     },
   });

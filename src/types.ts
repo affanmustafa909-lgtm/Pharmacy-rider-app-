@@ -132,11 +132,27 @@ export type OrderMessage = {
   createdAt: string;
 };
 
+export type CurrencyCode = 'PKR' | 'USD';
+export type AppCurrency = 'Rs' | '$';
+
+export type CurrencyConfig = {
+  code: CurrencyCode;
+  symbol: string;
+  name: string;
+  locale: string;
+  fractionDigits: number;
+  convertsAmounts: false;
+  updatedAt: string | null;
+};
+
 export type RiderDashboard = {
   online: boolean;
   active: boolean;
   approvalStatus: string;
   unreadNotifications: number;
+  currency?: AppCurrency;
+  currencyCode?: CurrencyCode;
+  currencyConfig?: CurrencyConfig;
   today: {
     deliveredCount: number;
     pendingCount: number;
@@ -178,6 +194,10 @@ export type RiderEarnings = {
   from: string | null;
   to: string | null;
   payoutRulesConfigured: boolean;
+  /** @deprecated Prefer currencyCode / currencyConfig */
+  currency?: AppCurrency;
+  currencyCode?: CurrencyCode;
+  currencyConfig?: CurrencyConfig;
   bonusesSupported: boolean;
   deductionsSupported: boolean;
   associatedDeliveryFees: number;

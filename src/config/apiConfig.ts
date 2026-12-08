@@ -5,7 +5,8 @@ import { Platform } from 'react-native';
  * Override at build/dev time by editing this file (or set RIDER_API_BASE below).
  * Do not hardcode production secrets here.
  */
-export const RIDER_API_BASE_OVERRIDE = '' // e.g. 'http://10.0.2.2:4000' for Android emulator
+// Physical device (Infinix) → PC LAN. Emulator can still fall back to 10.0.2.2 / 127.0.0.1.
+export const RIDER_API_BASE_OVERRIDE = 'http://192.168.1.4:4000'
 
 const DEFAULT_ANDROID = ['http://10.0.2.2:4000', 'http://127.0.0.1:4000'] as const
 const DEFAULT_IOS = ['http://localhost:4000'] as const

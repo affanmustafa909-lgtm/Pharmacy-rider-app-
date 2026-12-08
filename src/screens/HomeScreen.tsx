@@ -19,7 +19,8 @@ import { useAuth } from '../context/AuthContext';
 import { useI18n } from '../context/I18nContext';
 import { useOnline, type AvailabilityMode } from '../context/OnlineContext';
 import { useTheme } from '../context/ThemeContext';
-import { loadRiderDashboard, resolveMediaUrl } from '../lib/api';
+import { loadRiderDashboard, loadSystemCurrency, resolveMediaUrl } from '../lib/api';
+import { setAppCurrency, useCurrencyConfig } from '../lib/currency';
 import { formatMoney } from '../lib/orderStatus';
 import {
   getGpsSnapshot,
@@ -42,6 +43,7 @@ export function HomeScreen() {
   const { t } = useI18n();
   const { colors } = useTheme();
   const { online, mode, setMode, setOnline } = useOnline();
+  useCurrencyConfig(); // re-render money labels when admin changes currency
   const [dash, setDash] = useState<RiderDashboard | null>(null);
   const [error, setError] = useState('');
   const [refreshing, setRefreshing] = useState(false);
@@ -56,7 +58,17 @@ export function HomeScreen() {
     setRefreshing(true);
     setError('');
     try {
-      const next = await loadRiderDashboard();
+      const [next, systemCurrency] = await Promise.all([
+        loadRiderDashboard(),
+        loadSystemCurrency().catch(() => null),
+      ]);
+      setAppCurrency(
+        systemCurrency ??
+          next.currencyConfig ??
+          next.currencyCode ??
+          next.currency ??
+          'PKR',
+      );
       setDash(next);
     } catch (err) {
       setError(err instanceof Error ? err.message : t('common.error'));
@@ -70,7 +82,6 @@ export function HomeScreen() {
       void refresh();
     }, [refresh]),
   );
-
   const photo = resolveMediaUrl(rider?.profilePhoto);
   const unread = dash?.unreadNotifications || 0;
 

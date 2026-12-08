@@ -266,6 +266,22 @@ export async function loadRiderDashboard() {
   return payload.dashboard;
 }
 
+export async function loadSystemCurrency() {
+  const payload = (await request('/system/currency')) as {
+    currency: {
+      code: 'PKR' | 'USD';
+      symbol: string;
+      name: string;
+      locale: string;
+      fractionDigits: number;
+      convertsAmounts: false;
+      updatedAt: string | null;
+    };
+    note?: string;
+  };
+  return payload.currency;
+}
+
 export async function loadRiderEarnings(options: {
   range: string;
   from?: string;

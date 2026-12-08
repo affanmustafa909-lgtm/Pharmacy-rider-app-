@@ -6,7 +6,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Card } from '../components/ui';
 import { useI18n } from '../context/I18nContext';
 import { useTheme } from '../context/ThemeContext';
-import { loadRiderDashboard, loadRiderEarnings } from '../lib/api';
+import { loadRiderDashboard, loadRiderEarnings, loadSystemCurrency } from '../lib/api';
+import { setAppCurrency, useCurrencyConfig } from '../lib/currency';
 import { formatMoney } from '../lib/orderStatus';
 import { radii, shadows, spacing, typography } from '../theme';
 
@@ -15,6 +16,7 @@ export function DailySummaryScreen() {
   const navigation = useNavigation();
   const { t } = useI18n();
   const { colors } = useTheme();
+  useCurrencyConfig();
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
   const [delivered, setDelivered] = useState(0);
@@ -27,10 +29,21 @@ export function DailySummaryScreen() {
     setRefreshing(true);
     setError('');
     try {
-      const [dash, earnings] = await Promise.all([
+      const [dash, earnings, systemCurrency] = await Promise.all([
         loadRiderDashboard(),
         loadRiderEarnings({ range: 'today' }),
+        loadSystemCurrency().catch(() => null),
       ]);
+      setAppCurrency(
+        systemCurrency ??
+          earnings.currencyConfig ??
+          earnings.currencyCode ??
+          earnings.currency ??
+          dash.currencyConfig ??
+          dash.currencyCode ??
+          dash.currency ??
+          'PKR',
+      );
       setDelivered(dash.today.deliveredCount || 0);
       setPending(dash.today.pendingCount || 0);
       setFees(dash.today.associatedDeliveryFees || 0);
