@@ -229,6 +229,13 @@ export function HomeScreen() {
             onPress={() => navigation.navigate('Earnings')}
           />
           <Quick colors={colors} icon="compass" label={t('map.title')} onPress={() => navigation.navigate('Map')} />
+          <Quick colors={colors} icon="clock" label="Shift" onPress={() => navigation.navigate('Shift')} />
+          <Quick
+            colors={colors}
+            icon="route"
+            label="Route"
+            onPress={() => navigation.navigate('RouteOptimize')}
+          />
           <Quick
             colors={colors}
             icon="clock"

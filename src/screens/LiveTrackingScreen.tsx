@@ -23,18 +23,64 @@ import type { AppStackParamList } from '../navigation/types';
 
 type Props = NativeStackScreenProps<AppStackParamList, 'LiveTracking'>;
 
-function mapHtml(lat: number, lng: number, label: string) {
+function buildMapHtml(input: {
+  riderLat: number | null;
+  riderLng: number | null;
+  storeLat: number | null;
+  storeLng: number | null;
+  label: string;
+  destinationText: string;
+  hasLiveGps: boolean;
+}) {
+  const hasRider = input.riderLat != null && input.riderLng != null && input.hasLiveGps;
+  const hasStore = input.storeLat != null && input.storeLng != null;
+  const centerLat = hasRider
+    ? (input.riderLat as number)
+    : hasStore
+      ? (input.storeLat as number)
+      : PAKISTAN_MAP_CENTER.latitude;
+  const centerLng = hasRider
+    ? (input.riderLng as number)
+    : hasStore
+      ? (input.storeLng as number)
+      : PAKISTAN_MAP_CENTER.longitude;
+
   return `<!DOCTYPE html><html><head>
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
-<style>html,body,#map{margin:0;height:100%;} .badge{background:#0F8A6A;color:#fff;padding:6px 10px;border-radius:12px;font:600 12px sans-serif}</style>
+<style>
+html,body,#map{margin:0;height:100%;}
+.note{position:absolute;left:10px;right:10px;bottom:12px;z-index:500;background:rgba(15,30,28,.88);color:#fff;padding:10px 12px;border-radius:12px;font:600 12px/1.35 sans-serif}
+</style>
 </head><body><div id="map"></div>
+<div id="destNote" class="note" style="display:none"></div>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
-const map=L.map('map').setView([${lat},${lng}],15);
-${leafletGooglePakistanTilesJs()}
-L.circleMarker([${lat},${lng}],{radius:10,color:'#0F8A6A',fillColor:'#17A589',fillOpacity:1}).addTo(map)
-  .bindPopup(${JSON.stringify(label)});
+(function(){
+  const note=${JSON.stringify(input.destinationText || '')};
+  const noteEl=document.getElementById('destNote');
+  if (note && noteEl) { noteEl.style.display='block'; noteEl.textContent=note; }
+  const map=L.map('map').setView([${centerLat},${centerLng}],${hasRider || hasStore ? 15 : 11});
+  ${leafletGooglePakistanTilesJs()}
+  const bounds=[];
+  ${
+    hasStore
+      ? `const store=[${input.storeLat},${input.storeLng}];
+  L.marker(store).addTo(map).bindPopup('Pharmacy pickup');
+  bounds.push(store);`
+      : ''
+  }
+  ${
+    hasRider
+      ? `const rider=[${input.riderLat},${input.riderLng}];
+  L.circleMarker(rider,{radius:10,color:'#0F8A6A',fillColor:'#17A589',fillOpacity:1}).addTo(map)
+    .bindPopup(${JSON.stringify(input.label)});
+  bounds.push(rider);`
+      : ''
+  }
+  if (bounds.length > 1) map.fitBounds(L.latLngBounds(bounds).pad(0.3));
+  else if (bounds.length === 1) map.setView(bounds[0], 15);
+})();
 </script></body></html>`;
 }
 
@@ -81,10 +127,32 @@ export function LiveTrackingScreen({ route, navigation }: Props) {
     }, [refresh]),
   );
 
-  const coords =
-    gps.latitude != null && gps.longitude != null
-      ? { latitude: gps.latitude, longitude: gps.longitude }
-      : { ...PAKISTAN_MAP_CENTER };
+  const hasLiveGps =
+    gps.latitude != null &&
+    gps.longitude != null &&
+    (gps.status === 'active' || gps.status === 'network_error');
+  const storeLat =
+    typeof order?.storeLatitude === 'number' && Number.isFinite(order.storeLatitude)
+      ? order.storeLatitude
+      : null;
+  const storeLng =
+    typeof order?.storeLongitude === 'number' && Number.isFinite(order.storeLongitude)
+      ? order.storeLongitude
+      : null;
+
+  const mapHtml = buildMapHtml({
+    riderLat: hasLiveGps ? gps.latitude : null,
+    riderLng: hasLiveGps ? gps.longitude : null,
+    storeLat,
+    storeLng,
+    label: number,
+    destinationText: order?.addressLine
+      ? `Deliver to: ${order.addressLine}${hasLiveGps ? '' : ' · waiting for live GPS'}`
+      : hasLiveGps
+        ? 'Live rider location'
+        : 'Waiting for live GPS — destination has no invented coordinates',
+    hasLiveGps,
+  });
 
   const badge = order ? statusBadge(order.status, colors, t) : null;
   const activeIndex =
@@ -105,6 +173,14 @@ export function LiveTrackingScreen({ route, navigation }: Props) {
     t('map.stepDelivered'),
   ];
 
+  const gpsLabel = hasLiveGps
+    ? `Live GPS · ${gps.latitude?.toFixed(5)}, ${gps.longitude?.toFixed(5)}${
+        gps.lastSentAt ? ` · sent ${new Date(gps.lastSentAt).toLocaleTimeString()}` : ''
+      }`
+    : gps.status === 'no_active_delivery'
+      ? t('map.noActive')
+      : error || gps.message || t('tracking.waitingGps');
+
   return (
     <View style={[styles.screen, { paddingTop: insets.top }]}>
       <View style={styles.topBar}>
@@ -116,17 +192,12 @@ export function LiveTrackingScreen({ route, navigation }: Props) {
       </View>
 
       <View style={styles.mapWrap}>
-        {coords ? (
-          <WebView
-            originWhitelist={['*']}
-            source={{ html: mapHtml(coords.latitude, coords.longitude, number) }}
-            style={{ flex: 1 }}
-          />
-        ) : (
-          <View style={styles.placeholder}>
-            <Text style={styles.placeholderText}>{error || t('tracking.waitingGps')}</Text>
-          </View>
-        )}
+        <WebView
+          key={`rider-map-${hasLiveGps}-${gps.latitude}-${gps.longitude}-${storeLat}-${storeLng}`}
+          originWhitelist={['*']}
+          source={{ html: mapHtml }}
+          style={{ flex: 1 }}
+        />
         <View style={styles.card}>
           <View style={styles.cardRow}>
             <View style={{ flex: 1 }}>
@@ -135,9 +206,13 @@ export function LiveTrackingScreen({ route, navigation }: Props) {
                   ? t('map.onWay')
                   : badge?.label || t('tracking.title')}
               </Text>
-              <Text style={styles.eta}>
-                {order?.addressLine || t('tracking.destination')}
-              </Text>
+              <Text style={styles.eta}>{order?.addressLine || t('tracking.destination')}</Text>
+              <Text style={styles.gpsMeta}>{gpsLabel}</Text>
+              {storeLat == null || storeLng == null ? (
+                <Text style={styles.gpsMeta}>
+                  Pharmacy map pin unavailable until Backend includes store coordinates.
+                </Text>
+              ) : null}
             </View>
             {badge ? (
               <View style={[styles.pill, { backgroundColor: badge.background }]}>
@@ -186,38 +261,36 @@ function createStyles(colors: AppColors) {
     backText: { fontSize: 18 },
     title: { ...typography.title, fontSize: 18, color: colors.text },
     mapWrap: { flex: 1, marginHorizontal: spacing.lg, borderRadius: 20, overflow: 'hidden' },
-    placeholder: {
-      flex: 1,
-      backgroundColor: colors.primarySoft,
-      alignItems: 'center',
-      justifyContent: 'center',
-      padding: 24,
-    },
-    placeholderText: { color: colors.textSecondary, textAlign: 'center' },
     card: {
       position: 'absolute',
       left: 12,
       right: 12,
-      bottom: 12,
+      top: 12,
       backgroundColor: colors.surface,
       borderRadius: 16,
-      padding: 14,
+      padding: 12,
     },
-    cardRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-    onWay: { fontWeight: '800', fontSize: 16, color: colors.text },
-    eta: { marginTop: 4, color: colors.textSecondary, fontSize: 12 },
-    pill: { borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 },
+    cardRow: { flexDirection: 'row', gap: 10, alignItems: 'flex-start' },
+    onWay: { fontWeight: '800', color: colors.text, fontSize: 15 },
+    eta: { marginTop: 4, color: colors.textSecondary, lineHeight: 18 },
+    gpsMeta: { marginTop: 6, color: colors.textMuted, fontSize: 11, lineHeight: 15 },
+    pill: { borderRadius: 999, paddingHorizontal: 10, paddingVertical: 6 },
     stepper: {
       flexDirection: 'row',
       justifyContent: 'space-between',
-      paddingHorizontal: spacing.xl,
+      paddingHorizontal: spacing.lg,
       paddingTop: spacing.md,
-      backgroundColor: colors.surface,
+      gap: 6,
     },
-    step: { alignItems: 'center', flex: 1 },
-    dot: { width: 10, height: 10, borderRadius: 5, backgroundColor: colors.border, marginBottom: 6 },
+    step: { flex: 1, alignItems: 'center', gap: 6 },
+    dot: {
+      width: 10,
+      height: 10,
+      borderRadius: 5,
+      backgroundColor: colors.border,
+    },
     dotOn: { backgroundColor: colors.primary },
-    stepLabel: { fontSize: 10, color: colors.textMuted, fontWeight: '600' },
-    stepLabelOn: { color: colors.primary },
+    stepLabel: { fontSize: 10, color: colors.textMuted, textAlign: 'center' },
+    stepLabelOn: { color: colors.text, fontWeight: '700' },
   });
 }

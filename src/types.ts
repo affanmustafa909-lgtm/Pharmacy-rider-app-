@@ -53,6 +53,10 @@ export type RiderOrderItem = {
   unitPrice: number;
   quantity: number;
   lineTotal: number;
+  /** Free-text rack/shelf/bin from pharmacy ERP when backend exposes it. Never invent. */
+  rackLocation?: string | null;
+  /** Real product barcode when backend exposes it. Never invent. */
+  barcode?: string | null;
 };
 
 export type RiderOrder = {
@@ -70,6 +74,9 @@ export type RiderOrder = {
   storeName?: string;
   storeAddress?: string;
   storePhone?: string;
+  /** Present only when backend includes real pharmacy map coords. */
+  storeLatitude?: number | null;
+  storeLongitude?: number | null;
   addressLine?: string;
   customerName?: string;
   customerPhone?: string;
@@ -77,6 +84,11 @@ export type RiderOrder = {
   itemCount?: number;
   items?: RiderOrderItem[];
   createdAt?: string;
+  pickupVerification?: {
+    verified: boolean;
+    verifiedAt: string | null;
+    verifiedByRiderId: string | null;
+  };
   cod?: RiderCodInfo;
   deliveryDistanceKm?: number | null;
   deliveryVerification?: {
@@ -95,13 +107,29 @@ export type RiderOrder = {
     emailError?: string | null;
     proofRequired: boolean;
     proofCount: number;
+    photoCount?: number;
+    signatureCount?: number;
+    signatureRequired?: boolean;
+    gpsRequired?: boolean;
+    gpsVerified?: boolean;
+    podLat?: number | null;
+    podLng?: number | null;
+    podGpsDistanceM?: number | null;
+    deliveryFailedAt?: string | null;
+    deliveryFailReason?: string;
     deliveredAt: string | null;
   };
   deliveryProofs?: Array<{
     id: string;
+    kind?: string;
     createdAt: string;
     mimeType?: string;
     byteSize?: number;
+    lat?: number | null;
+    lng?: number | null;
+    gpsVerified?: boolean;
+    gpsDistanceM?: number | null;
+    note?: string;
   }>;
 };
 

@@ -205,6 +205,18 @@ export function ProfileScreen() {
         />
         <MenuRow
           colors={colors}
+          icon="business-time"
+          label="Duty shift"
+          onPress={() => navigation.navigate('Shift')}
+        />
+        <MenuRow
+          colors={colors}
+          icon="route"
+          label="Smart route"
+          onPress={() => navigation.navigate('RouteOptimize')}
+        />
+        <MenuRow
+          colors={colors}
           icon="clock"
           label={t('profile.history')}
           onPress={() => navigation.navigate('DeliveryHistory')}

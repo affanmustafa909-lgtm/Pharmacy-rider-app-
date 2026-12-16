@@ -13,7 +13,10 @@ import type {
   RiderOrder,
   RiderProfile,
 } from '../types';
+import { formatLoginError as formatLoginErrorMessage } from './loginErrors';
 import { withNextAction } from './orderStatus';
+
+export { formatLoginErrorMessage as formatLoginError };
 
 export let API_BASE: string = getApiCandidates()[0] || 'http://127.0.0.1:4000';
 
@@ -52,8 +55,9 @@ export function isAuthDenial(error: unknown): boolean {
     return (
       code === 'RIDER_PENDING' ||
       code === 'RIDER_REJECTED' ||
+      code === 'RIDER_INACTIVE' ||
       code === 'ROLE_DENIED' ||
-      /pending|rejected|not assigned|not active|no rider profile|approved hera riders/i.test(
+      /pending|rejected|inactive|not assigned|not active|no rider profile|approved hera riders/i.test(
         apiError.message || '',
       )
     );
@@ -172,14 +176,20 @@ export function hasRiderSession() {
   return Boolean(token);
 }
 
-/** Login — only RIDER role is accepted by this app. */
-export async function loginRider(email: string, password: string, persist = true) {
+/** Login — only RIDER role is accepted by this app. Supports email or phone. */
+export async function loginRider(identifier: string, password: string, persist = true) {
   const previousToken = token;
   token = '';
   try {
+    const raw = identifier.trim();
+    const looksLikeEmail = raw.includes('@');
+    const body = looksLikeEmail
+      ? { email: raw.toLowerCase(), password }
+      : { phone: raw, password };
+
     const payload = (await request('/auth/login', {
       method: 'POST',
-      body: JSON.stringify({ email: email.trim().toLowerCase(), password }),
+      body: JSON.stringify(body),
     })) as { token: string; user: AuthUser };
 
     if (payload.user.role !== 'RIDER') {
@@ -207,9 +217,25 @@ export async function loginRider(email: string, password: string, persist = true
   }
 }
 
+/** Preferred pharmacies for rider registration (preference only). */
+export async function loadRiderApplyStores() {
+  try {
+    const payload = (await request('/auth/rider/apply-stores')) as { stores: PharmacyOption[] };
+    return payload.stores || [];
+  } catch (error) {
+    const apiError = error as ApiError;
+    // Older backends only expose /auth/rider/stores
+    if (apiError?.status === 404) {
+      const fallback = (await request('/auth/rider/stores')) as { stores: PharmacyOption[] };
+      return fallback.stores || [];
+    }
+    throw error;
+  }
+}
+
+/** @deprecated Use loadRiderApplyStores */
 export async function loadRiderStores() {
-  const payload = (await request('/auth/rider/stores')) as { stores: PharmacyOption[] };
-  return payload.stores || [];
+  return loadRiderApplyStores();
 }
 
 export async function registerRider(input: {
@@ -403,12 +429,57 @@ export function resolveMediaUrl(path: string | null | undefined) {
   return `${base}${path.startsWith('/') ? path : `/${path}`}`;
 }
 
+function normalizeOrderItems(raw: Record<string, unknown>): RiderOrder['items'] {
+  const items = Array.isArray(raw.items) ? raw.items : [];
+  return items.map((item) => {
+    const row = (item || {}) as Record<string, unknown>;
+    const rack =
+      typeof row.rackLocation === 'string'
+        ? row.rackLocation.trim()
+        : typeof row.rack === 'string'
+          ? row.rack.trim()
+          : '';
+    const barcode =
+      typeof row.barcode === 'string'
+        ? row.barcode.trim()
+        : typeof row.productBarcode === 'string'
+          ? row.productBarcode.trim()
+          : '';
+    return {
+      productId: row.productId == null ? null : String(row.productId),
+      name: String(row.name ?? ''),
+      sku: String(row.sku ?? ''),
+      unitPrice: Number(row.unitPrice ?? 0),
+      quantity: Number(row.quantity ?? 0),
+      lineTotal: Number(row.lineTotal ?? 0),
+      // Only pass through real non-empty rack text from backend — never invent.
+      rackLocation: rack || null,
+      barcode: barcode || null,
+    };
+  });
+}
+
 function normalizeOrder(raw: Record<string, unknown>): RiderOrder {
   const number = String(raw.number ?? raw.id ?? '');
+  const storeLat =
+    typeof raw.storeLatitude === 'number'
+      ? raw.storeLatitude
+      : typeof raw.mapLat === 'number'
+        ? raw.mapLat
+        : null;
+  const storeLng =
+    typeof raw.storeLongitude === 'number'
+      ? raw.storeLongitude
+      : typeof raw.mapLng === 'number'
+        ? raw.mapLng
+        : null;
   const base = {
     ...(raw as unknown as RiderOrder),
     id: String(raw.id ?? number),
     number,
+    items: normalizeOrderItems(raw),
+    storeLatitude: storeLat,
+    storeLongitude: storeLng,
   };
   return withNextAction(base);
 }
@@ -440,6 +511,20 @@ export async function rejectRiderOrder(number: string, reason: string) {
     body: JSON.stringify({ reason }),
   })) as Record<string, unknown>;
   return normalizeOrder(raw);
+}
+
+/** Server-side pharmacy handover verification (assigned rider only). */
+export async function verifyRiderPickup(number: string, code: string) {
+  return request(`/rider/orders/${encodeURIComponent(number)}/verify-pickup`, {
+    method: 'POST',
+    body: JSON.stringify({ code }),
+  }) as Promise<{
+    ok: boolean;
+    alreadyVerified?: boolean;
+    matched?: string;
+    verifiedAt?: string;
+    order?: RiderOrder;
+  }>;
 }
 
 export async function pickupRiderOrder(number: string) {
@@ -542,22 +627,158 @@ export async function verifyDeliveryOtp(number: string, code: string) {
   return { ...payload, order: normalizeOrder(payload.order) };
 }
 
-export async function uploadDeliveryProof(number: string, photo: {
-  uri: string;
-  type?: string;
-  fileName?: string;
-}) {
+export async function uploadDeliveryProof(
+  number: string,
+  photo: {
+    uri: string;
+    type?: string;
+    fileName?: string;
+  },
+  meta?: {
+    kind?: 'photo' | 'signature' | 'failed_evidence';
+    lat?: number | null;
+    lng?: number | null;
+    note?: string;
+  },
+) {
   const form = new FormData();
   form.append('photo', {
     uri: photo.uri,
     type: photo.type || 'image/jpeg',
     name: photo.fileName || 'delivery-proof.jpg',
   } as unknown as Blob);
+  form.append('kind', meta?.kind || 'photo');
+  if (meta?.lat != null) form.append('lat', String(meta.lat));
+  if (meta?.lng != null) form.append('lng', String(meta.lng));
+  if (meta?.note) form.append('note', meta.note);
   const payload = (await request(`/rider/orders/${encodeURIComponent(number)}/proof`, {
     method: 'POST',
     body: form,
   })) as { proof: { id: string; createdAt: string }; order: Record<string, unknown> };
   return { ...payload, order: normalizeOrder(payload.order) };
+}
+
+export async function failDelivery(
+  number: string,
+  input: {
+    reason: string;
+    note?: string;
+    photo: { uri: string; type?: string; fileName?: string };
+    lat?: number | null;
+    lng?: number | null;
+  },
+) {
+  const form = new FormData();
+  form.append('reason', input.reason);
+  if (input.note) form.append('note', input.note);
+  if (input.lat != null) form.append('lat', String(input.lat));
+  if (input.lng != null) form.append('lng', String(input.lng));
+  form.append('photo', {
+    uri: input.photo.uri,
+    type: input.photo.type || 'image/jpeg',
+    name: input.photo.fileName || 'failed-delivery.jpg',
+  } as unknown as Blob);
+  const payload = (await request(`/rider/orders/${encodeURIComponent(number)}/fail-delivery`, {
+    method: 'POST',
+    body: form,
+  })) as { ok: boolean; proof: { id: string }; order: Record<string, unknown> };
+  return { ...payload, order: normalizeOrder(payload.order) };
+}
+
+export async function loadRiderShiftStatus() {
+  return request('/rider/shift') as Promise<{
+    current: null | {
+      id: string;
+      status: string;
+      startedAt: string;
+      endedAt: string | null;
+      breakStartedAt: string | null;
+      totalBreakMs: number;
+      workedMs: number;
+      onBreak: boolean;
+      schedule: null | { id: string; startsAt: string; endsAt: string; notes: string };
+    };
+    upcoming: Array<{
+      id: string;
+      startsAt: string;
+      endsAt: string;
+      notes: string;
+      status: string;
+    }>;
+  }>;
+}
+
+export async function loadRiderShiftHistory() {
+  const payload = (await request('/rider/shift/history')) as {
+    shifts: Array<{
+      id: string;
+      status: string;
+      startedAt: string;
+      endedAt: string | null;
+      totalBreakMs: number;
+      workedMs: number;
+    }>;
+  };
+  return payload.shifts || [];
+}
+
+export async function startRiderShift(scheduleId?: string) {
+  const payload = (await request('/rider/shift/start', {
+    method: 'POST',
+    body: JSON.stringify(scheduleId ? { scheduleId } : {}),
+  })) as { shift: Record<string, unknown> };
+  return payload.shift;
+}
+
+export async function endRiderShift() {
+  const payload = (await request('/rider/shift/end', { method: 'POST', body: '{}' })) as {
+    shift: Record<string, unknown>;
+  };
+  return payload.shift;
+}
+
+export async function startRiderBreak() {
+  const payload = (await request('/rider/shift/break/start', { method: 'POST', body: '{}' })) as {
+    shift: Record<string, unknown>;
+  };
+  return payload.shift;
+}
+
+export async function endRiderBreak() {
+  const payload = (await request('/rider/shift/break/end', { method: 'POST', body: '{}' })) as {
+    shift: Record<string, unknown>;
+  };
+  return payload.shift;
+}
+
+export async function optimizeRiderRoute(input?: {
+  orderNumbers?: string[];
+  originLat?: number;
+  originLng?: number;
+}) {
+  return request('/rider/route/optimize', {
+    method: 'POST',
+    body: JSON.stringify(input || {}),
+  }) as Promise<{
+    route: {
+      provider: string;
+      trafficAware: boolean;
+      orderedStopIds: string[];
+      distanceKm: number;
+      durationSec: number;
+      geometry: { type: string; coordinates: Array<[number, number]> } | null;
+      legs: Array<{ fromId: string; toId: string; distanceKm: number; durationSec: number }>;
+      warning?: string;
+      stops: Array<{
+        sequence: number;
+        orderNumber: string;
+        addressLine: string;
+        lat: number;
+        lng: number;
+        status: string;
+      }>;
+    };
+  }>;
 }
 
 function arrayBufferToBase64(buffer: ArrayBuffer) {
@@ -708,19 +929,3 @@ export async function postOrderMessage(number: string, body: string) {
   return payload.message;
 }
 
-export function formatLoginError(error: unknown): string {
-  const apiError = error as ApiError;
-  if (apiError?.code === 'RIDER_PENDING') {
-    return (
-      apiError.message ||
-      'Your rider application is pending admin approval. You can sign in after approval.'
-    );
-  }
-  if (apiError?.code === 'RIDER_REJECTED') {
-    return apiError.message || 'Your rider application was rejected by admin.';
-  }
-  if (apiError?.code === 'ROLE_DENIED') {
-    return 'This app is for approved Hera riders only.';
-  }
-  return error instanceof Error ? error.message : 'Sign in failed';
-}

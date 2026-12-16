@@ -30,6 +30,8 @@ import { ProfileScreen } from './src/screens/ProfileScreen';
 import { RegisterScreen } from './src/screens/RegisterScreen';
 import { SignInScreen } from './src/screens/SignInScreen';
 import { SupportScreen } from './src/screens/SupportScreen';
+import { ShiftScreen } from './src/screens/ShiftScreen';
+import { RouteOptimizeScreen } from './src/screens/RouteOptimizeScreen';
 import { Icon, type FaName } from './src/components/Icon';
 import { colors as lightColors } from './src/theme';
 
@@ -175,6 +177,8 @@ function MainNavigator() {
         <AppStack.Screen name="EditProfile" component={EditProfileScreen} />
         <AppStack.Screen name="DailySummary" component={DailySummaryScreen} />
         <AppStack.Screen name="Support" component={SupportScreen} />
+        <AppStack.Screen name="Shift" component={ShiftScreen} />
+        <AppStack.Screen name="RouteOptimize" component={RouteOptimizeScreen} />
       </AppStack.Navigator>
     </>
   );
