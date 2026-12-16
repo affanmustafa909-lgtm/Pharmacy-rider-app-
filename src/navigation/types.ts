@@ -21,4 +21,6 @@ export type AppStackParamList = {
   EditProfile: undefined;
   DailySummary: undefined;
   Support: undefined;
+  Shift: undefined;
+  RouteOptimize: undefined;
 };

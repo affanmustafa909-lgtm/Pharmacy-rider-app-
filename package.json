@@ -9,7 +9,7 @@
     "lint": "eslint .",
     "start": "react-native start",
     "test": "jest",
-    "test:unit": "npx --yes tsx --test src/lib/orderStatus.test.ts",
+    "test:unit": "npx --yes tsx --test src/lib/orderStatus.test.ts src/lib/pickupVerify.test.ts src/lib/formatLoginError.test.ts src/lib/routeDeviation.test.ts",
     "typecheck": "tsc --noEmit",
     "postinstall": "node scripts/apply-image-picker-fix.js"
   },
@@ -31,6 +31,7 @@
     "react-native-safe-area-context": "~5.10.1",
     "react-native-screens": "~4.30.0",
     "react-native-vector-icons": "^10.3.0",
+    "react-native-vision-camera": "^4.7.3",
     "react-native-webview": "^14.0.1",
     "react-native-worklets": "^0.14.1"
   },

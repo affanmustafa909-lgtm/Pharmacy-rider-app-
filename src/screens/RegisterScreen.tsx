@@ -1,5 +1,13 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  ActivityIndicator,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import { launchImageLibrary } from 'react-native-image-picker';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
 
@@ -7,7 +15,7 @@ import { Icon } from '../components/Icon';
 import { PrimaryButton } from '../components/ui';
 import { useI18n } from '../context/I18nContext';
 import { useTheme } from '../context/ThemeContext';
-import { loadRiderStores, registerRider } from '../lib/api';
+import { loadRiderApplyStores, registerRider } from '../lib/api';
 import type { PharmacyOption } from '../types';
 import type { AppColors } from '../theme';
 import { radii, spacing } from '../theme';
@@ -41,36 +49,74 @@ export function RegisterScreen({ navigation }: Props) {
   const { colors } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
   const [stores, setStores] = useState<PharmacyOption[]>([]);
+  const [storesLoading, setStoresLoading] = useState(true);
+  const [storesError, setStoresError] = useState('');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [phone, setPhone] = useState('');
   const [vehicle, setVehicle] = useState('Bike');
   const [storeId, setStoreId] = useState('');
+  const [pickerOpen, setPickerOpen] = useState(false);
   const [idDoc, setIdDoc] = useState<DocAsset>(null);
   const [licenseDoc, setLicenseDoc] = useState<DocAsset>(null);
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
 
+  const selectedStore = stores.find((store) => store.id === storeId) ?? null;
+
+  const refreshStores = useCallback(async () => {
+    setStoresLoading(true);
+    setStoresError('');
+    try {
+      const rows = await loadRiderApplyStores();
+      setStores(rows);
+      setStoreId((prev) => {
+        if (prev && rows.some((row) => row.id === prev)) return prev;
+        return rows[0]?.id ?? '';
+      });
+      if (!rows.length) {
+        setStoresError(
+          'No pharmacies are available for registration right now. Ask an admin to activate a pharmacy, then try again.',
+        );
+      }
+    } catch (err) {
+      setStores([]);
+      setStoreId('');
+      setStoresError(
+        err instanceof Error
+          ? err.message
+          : 'Could not load pharmacies. Check your connection and try again.',
+      );
+    } finally {
+      setStoresLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
-    void loadRiderStores()
-      .then((rows) => {
-        setStores(rows);
-        if (rows[0]) setStoreId(rows[0].id);
-      })
-      .catch((err) => setError(err instanceof Error ? err.message : t('common.error')));
-  }, [t]);
+    void refreshStores();
+  }, [refreshStores]);
 
   const onSubmit = async () => {
     setLoading(true);
     setError('');
     setMessage('');
     try {
+      if (!name.trim()) throw new Error('Enter your full name');
+      if (!email.trim()) throw new Error('Enter your email');
+      if (!phone.trim()) throw new Error('Enter your phone number');
+      if (password.length < 6) throw new Error('Password must be at least 6 characters');
       if (!idDoc || !licenseDoc) {
         throw new Error(t('register.uploadId'));
       }
-      if (!storeId) throw new Error(t('register.pharmacy'));
+      if (!storeId) {
+        throw new Error(
+          stores.length
+            ? 'Select a preferred pharmacy'
+            : 'No pharmacy is available to select. Try again later.',
+        );
+      }
       const result = await registerRider({
         name,
         email,
@@ -81,7 +127,10 @@ export function RegisterScreen({ navigation }: Props) {
         idDocument: idDoc,
         licenseDocument: licenseDoc,
       });
-      setMessage(result.message || t('register.submit'));
+      setMessage(
+        result.message ||
+          'Application submitted. An admin must approve your documents before you can sign in.',
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : t('common.error'));
     } finally {
@@ -98,7 +147,7 @@ export function RegisterScreen({ navigation }: Props) {
   ] as const;
 
   return (
-    <ScrollView contentContainerStyle={styles.screen}>
+    <ScrollView contentContainerStyle={styles.screen} keyboardShouldPersistTaps="handled">
       <Text style={styles.title}>{t('register.title')}</Text>
       <Text style={styles.sub}>{t('register.sub')}</Text>
 
@@ -117,16 +166,73 @@ export function RegisterScreen({ navigation }: Props) {
       ))}
 
       <Text style={styles.label}>{t('register.pharmacy')}</Text>
-      {stores.map((store) => (
-        <Pressable
-          key={store.id}
-          onPress={() => setStoreId(store.id)}
-          style={[styles.store, storeId === store.id && styles.storeOn]}
-        >
-          <Text style={styles.storeText}>{store.name}</Text>
-          {store.address ? <Text style={styles.storeMeta}>{store.address}</Text> : null}
-        </Pressable>
-      ))}
+      <Text style={styles.hint}>
+        Preference only — an admin assigns your working pharmacy after approval.
+      </Text>
+
+      {storesLoading ? (
+        <View style={styles.storeState}>
+          <ActivityIndicator color={colors.primary} />
+          <Text style={styles.storeStateText}>Loading pharmacies…</Text>
+        </View>
+      ) : storesError && !stores.length ? (
+        <View style={styles.storeState}>
+          <Text style={styles.error}>{storesError}</Text>
+          <Pressable onPress={() => void refreshStores()} style={styles.retryBtn}>
+            <Text style={styles.retryText}>Retry</Text>
+          </Pressable>
+        </View>
+      ) : (
+        <>
+          <Pressable
+            style={[styles.dropdown, pickerOpen && styles.dropdownOpen]}
+            onPress={() => setPickerOpen((open) => !open)}
+          >
+            <View style={{ flex: 1 }}>
+              <Text style={styles.dropdownValue}>
+                {selectedStore
+                  ? selectedStore.name
+                  : 'Select preferred pharmacy'}
+              </Text>
+              {selectedStore?.address || selectedStore?.city ? (
+                <Text style={styles.storeMeta}>
+                  {[selectedStore.city, selectedStore.address].filter(Boolean).join(' · ')}
+                </Text>
+              ) : null}
+            </View>
+            <Icon
+              name={pickerOpen ? 'chevron-up' : 'chevron-down'}
+              size="md"
+              color={colors.textMuted}
+            />
+          </Pressable>
+
+          {pickerOpen ? (
+            <View style={styles.dropdownList}>
+              {stores.map((store) => {
+                const selected = store.id === storeId;
+                return (
+                  <Pressable
+                    key={store.id}
+                    onPress={() => {
+                      setStoreId(store.id);
+                      setPickerOpen(false);
+                    }}
+                    style={[styles.store, selected && styles.storeOn]}
+                  >
+                    <Text style={styles.storeText}>{store.name}</Text>
+                    {store.city || store.address ? (
+                      <Text style={styles.storeMeta}>
+                        {[store.city, store.address].filter(Boolean).join(' · ')}
+                      </Text>
+                    ) : null}
+                  </Pressable>
+                );
+              })}
+            </View>
+          ) : null}
+        </>
+      )}
 
       <Pressable
         style={styles.docBtn}
@@ -173,6 +279,7 @@ export function RegisterScreen({ navigation }: Props) {
       <PrimaryButton
         label={loading ? t('register.submitting') : t('register.submit')}
         loading={loading}
+        disabled={storesLoading || (!stores.length && !message)}
         onPress={() => void onSubmit()}
         style={{ marginTop: 12 }}
       />
@@ -189,6 +296,7 @@ function createStyles(colors: AppColors) {
     title: { fontSize: 24, fontWeight: '800', color: colors.text },
     sub: { color: colors.textSecondary, marginVertical: 10, lineHeight: 20 },
     label: { fontWeight: '700', color: colors.textSecondary, marginBottom: 4, fontSize: 12 },
+    hint: { color: colors.textMuted, fontSize: 12, marginBottom: 8, lineHeight: 16 },
     input: {
       backgroundColor: colors.surface,
       borderWidth: 1,
@@ -198,6 +306,21 @@ function createStyles(colors: AppColors) {
       paddingVertical: 12,
       color: colors.text,
     },
+    dropdown: {
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: radii.md,
+      paddingHorizontal: 12,
+      paddingVertical: 12,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+      marginBottom: 8,
+    },
+    dropdownOpen: { borderColor: colors.primary },
+    dropdownValue: { fontWeight: '700', color: colors.text },
+    dropdownList: { marginBottom: 8 },
     store: {
       backgroundColor: colors.surface,
       borderWidth: 1,
@@ -209,6 +332,24 @@ function createStyles(colors: AppColors) {
     storeOn: { borderColor: colors.primary, backgroundColor: colors.primarySoft },
     storeText: { fontWeight: '700', color: colors.text },
     storeMeta: { color: colors.textMuted, marginTop: 2, fontSize: 12 },
+    storeState: {
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: radii.md,
+      padding: 14,
+      backgroundColor: colors.surface,
+      marginBottom: 8,
+      gap: 8,
+      alignItems: 'flex-start',
+    },
+    storeStateText: { color: colors.textSecondary, fontWeight: '600' },
+    retryBtn: {
+      paddingHorizontal: 12,
+      paddingVertical: 8,
+      borderRadius: radii.md,
+      backgroundColor: colors.primarySoft,
+    },
+    retryText: { color: colors.primary, fontWeight: '700' },
     docBtn: {
       borderWidth: 1,
       borderColor: colors.border,
